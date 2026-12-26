@@ -1,4 +1,4 @@
-# Surge Probe · Scripting 0.1.3
+# Surge Probe · Scripting 0.1.4
 
 基于 number5meme 的 [Loon Probe 0.5.7](https://github.com/number5meme/Loon/tree/main/Plugin/LoonProbe) 适配。保留上游图表、采样统计、自动保存、快捷指令入口和小组件布局。Surge 连接层及组内选择为新增代码。本项目为独立适配版本。
 
@@ -9,6 +9,12 @@
 ```text
 https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe.zip
 ```
+
+## 0.1.4 原生字段适配
+
+Surge iOS 返回多项计时时，自动模式优先读取 `receive`。该值无效时不使用其他阶段的数字补位。批量匹配正常时无需逐条测试。默认按毫秒处理无单位数值。可手动选择 `tcp`、`available` 或 `round-one-total` 等已返回的字段，手动模式与自动模式分开保存。接口字段的具体定义以 Surge 为准，不能把这些数值直接解释为 ICMP 往返时间。
+
+旧版未能解析的采样没有保存完整响应，无法补算。它们仍显示为未完成，直到超出 24 小时统计窗口。
 
 ## 0.1.2 测速方式
 

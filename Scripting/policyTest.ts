@@ -59,6 +59,9 @@ function metric(row:any,scale:number,field:string):number{
  if(/^(ms|milliseconds?)$/i.test(row.unit))scale=1
  else if(/^(s|seconds?)$/i.test(row.unit))scale=1000
  if(field)return fieldOK(field)&&own(row,field)?latency(row[field],explicit(field.toLowerCase())||scale):-5
+ // iOS policy tests may expose several component timings together.
+ // Keep receive distinct from connection setup and first-round total.
+ if(own(row,"receive"))return latency(row.receive,scale)
  const std=latency(row,scale)
  if(std!==-5)return std
  const list=Object.keys(row)

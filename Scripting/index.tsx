@@ -130,18 +130,18 @@ function Main(){
         <Text tag="native">Surge 原生（试验）</Text><Text tag="https">HTTPS 请求耗时</Text><Text tag="warm">预热后复测</Text>
        </Picker>
        {cfg.method==="native"?<>
-        {note("使用 Surge 策略测速接口，目标为 Cloudflare。订阅节点可能不受支持。带单位的结果自动换算。")}
+        {note("使用 Surge 策略测速接口，目标为 Cloudflare。批量匹配成功时无需开启逐条测试。")}
         <Toggle title="逐条测试" value={!!cfg.nativeSingle} onChanged={v=>edit(x=>({...x,nativeSingle:v}))} disabled={busy}/>
         {note("仅在批量匹配失败时开启。每个节点单独调用接口，不按返回顺序猜测节点。")}
         {diag?note("上次匹配 "+diag.matched+"/"+diag.total+" · 首条返回 "+(diag.fields.map(x=>x.key+"="+x.value).join(" · ")||"暂无数值字段")):null}
         <Picker title="延迟字段" value={cfg.nativeField||""} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,nativeField:String(v)}))}>
-         <Text tag="">自动识别</Text>
+         <Text tag="">自动识别（优先 receive）</Text>
          {[...new Set([...(diag?.fields.map(x=>x.key)??[]),...(cfg.nativeField?[cfg.nativeField]:[])])].map(k=><Text key={k} tag={k}>{k}</Text>)}
         </Picker>
-        {note("只选择已确认含义的耗时字段。字段与单位分别保存历史。")}
+        {note("自动模式优先读取 receive，不用 tcp 或首轮总耗时替代。手动指定字段后单独统计。")}
         <Picker title="无单位数值按" value={cfg.nativeSeconds?"s":"ms"} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,nativeSeconds:v==="s"}))}><Text tag="ms">毫秒（默认）</Text><Text tag="s">秒</Text></Picker>
        </>:note(cfg.method==="warm"?"先请求一次，成功后计时第二次 GET。可能复用连接，每条线路最多两次请求。":"记录一次 HTTPS 请求从发出到收到响应的时间。")}
-       {note("模式和原生单位分别保存历史。切换后返回面板，点刷新即可采样。")}
+       {note("不同测速方式和单位分别保存历史。切换后返回面板，点刷新即可采样。")}
       </Card>
       <Card title="探针周期">
         <Toggle title="开启自动采样" value={cfg.enabled} onChanged={v=>edit(x=>({...x,enabled:v}))} disabled={busy}/>
