@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/SurgeProbe.sgmodule
 
 ## 配置与读数
 
-second、third、fourth 可选。填 DIRECT 可作直连对照。名称不要包含竖线、双引号或换行。策略组切换出口后历史仍按组名汇总。想比较固定节点时填节点全名。
+second、third、fourth 默认均为 OFF，表示停用。填 DIRECT 可作直连对照。名称不要包含竖线、双引号或换行。策略组切换出口后历史仍按组名汇总。想比较固定节点时填节点全名。
 
 minutes 默认 5，可选 1、2、3、4、5、6、10、12、15、20、30。iOS 休眠可能漏采，不补点。手动刷新会额外采样。定时采集和卡片重绘分开，返回策略页时才检查是否刷新。
 
