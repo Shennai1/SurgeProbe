@@ -2,8 +2,8 @@
   "name": "Surge Probe",
   "icon": "waveform.path.ecg",
   "color": "#177C8D",
-  "version": "0.1.1",
-  "description": "Surge HTTPS 线路监测 · 基于 number5meme 的 Loon Probe 0.5.7 改编。",
+  "version": "0.1.2",
+  "description": "Surge 多模式 线路监测 · 基于 number5meme 的 Loon Probe 0.5.7 改编。",
   "localizedNames": {
     "zh": "Surge Probe"
   },

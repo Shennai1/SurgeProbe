@@ -1,3 +1,4 @@
+import {parseNative,shape} from "./policyTest"
 import {fetch as sFetch} from "scripting"
 import {append,snapshot,Histories} from "./native"
 import {Config,Dashboard,DEFAULT,validate,DEFAULT_API_PORT,parseMcpPort,sampleIntervalOf} from "./model"
@@ -6,8 +7,9 @@ function secret(){try{return Keychain.get(KEY,{synchronizable:false})}catch{retu
 export const hasKey=()=>!!secret()
 export const localPort=()=>parseMcpPort(Storage.get<number>(P)??DEFAULT_API_PORT)
 export const localConfig=():Config=>Storage.get<Config>(C)??DEFAULT
-const hist=()=>Storage.get<Histories>(H)??{}
-const last=()=>Storage.get<number>(L)??null
+const suffix=(cfg=localConfig())=>cfg.method==="native"?(cfg.nativeSeconds?"-native-s":"-native-ms"):cfg.method==="warm"?"-warm":""
+const hist=()=>Storage.get<Histories>(H+suffix())??{}
+const last=()=>Storage.get<number>(L+suffix())??null
 async function api(path:string,data?:unknown,key=secret(),port=localPort()){
  if(!key)throw Error("请先设置 API Key")
  let res:any
@@ -127,22 +129,23 @@ export async function saveConfig(cfg:Config){
 function dashboard(connected:boolean,error?:string):Dashboard{
  const cfg=localConfig(),snap=snapshot(cfg,hist(),last()),r=snap.rows.find(x=>x.enabled)
  const summary=r?{...r,webMeasured:r.p95!=null,webMs:r.p95}:undefined
- return {snap,overview:connected||last()?{profile:"Surge",mode:"HTTPS",policy:"首条监测线路",exit:r?.name??"—",exitReading:summary,updated:last()??Date.now()}:null,
+ return {snap,overview:connected||last()?{profile:"Surge",mode:cfg.method==="native"?"Surge 原生":cfg.method==="warm"?"复测":"HTTPS",policy:"首条监测线路",exit:r?.name??"—",exitReading:summary,updated:last()??Date.now()}:null,
  connectionVerified:connected,error,stale:!!error,sampleInterval:sampleIntervalOf(cfg)}
 }
 export const cached=()=>dashboard(false)
-export async function clearHistory(){Storage.set(R,Date.now());Storage.set(H,{});Storage.set(L,0);return {dashboard:dashboard(hasKey())}}
+export async function clearHistory(){Storage.set(R,Date.now());Storage.set(H+suffix(),{});Storage.set(L+suffix(),0);return {dashboard:dashboard(hasKey())}}
 // Only serialized policy strings enter this fixed local Surge job. No API key, remote code or response bodies.
-export function makeJob(ids:string[]){
+export function makeJob(ids:string[],warm=false){
  return '(function(){var ids='+JSON.stringify(ids).replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029")+',pending=ids.length,out=[];'+
  'ids.forEach(function(id,i){var t=Date.now(),sent=false;function finish(v){if(sent)return;sent=true;out[i]=v;if(--pending)return;var mark="SPROBE1:"+out.join(",")+":END";console.log(mark);$done({result:mark});}'+
- 'try{$httpClient.get({url:"https://cp.cloudflare.com/generate_204",policy:id,timeout:5,"auto-redirect":false,"auto-cookie":false,headers:{"Cache-Control":"no-cache"}},function(e,r){finish(e||!r?-1:Number(r.status)===204?Math.max(0,Date.now()-t):-2)})}catch(e){finish(-3)}})})();'
+ 'function request(pre){t=Date.now();try{$httpClient.get({url:"https://cp.cloudflare.com/generate_204",policy:id,timeout:'+(warm?3:5)+',"auto-redirect":false,"auto-cookie":false,headers:{"Cache-Control":"no-cache"}},function(e,r){if(pre&&!e&&Number(r&&r.status)===204)return request(false);finish(e||!r?-1:Number(r.status)===204?Math.max(0,Date.now()-t):-2)})}catch(e){finish(-3)}}request('+String(warm)+')})})();'
 }
 let running:Promise<any>|undefined
 async function run(force:boolean){
  const cfg=localConfig(),t=Date.now(),reset=Storage.get<number>(R),active=cfg.routes.filter(r=>r.enabled)
  if(!active.length)return {skipped:"no_routes"}
- if(!force&&(!cfg.enabled||t-(last()||0)<sampleIntervalOf(cfg)*60000))return {skipped:"interval"}
+ const histCache=hist()
+ if(!force&&(!cfg.enabled||(t-(last()||0)<sampleIntervalOf(cfg)*60000&&active.every(r=>histCache[r.id]?.node===r.node))))return {skipped:"interval"}
  const p=await policies()
  // Revalidate a pinned member by identity, independent of aliases and current group selection.
  const external=new Map<string,string>((p["external-policies"]??[]).map((x:any)=>[x.identifier,x.name]))
@@ -158,22 +161,33 @@ async function run(force:boolean){
  })
  const live=[...new Set<string>(ids.filter((x):x is string=>!!x))]
  let values:number[]=[]
- if(live.length){
-  const result=await api("scripting/evaluate",{mock_type:"cron",script_text:makeJob(live),timeout:7})
+ let warning:string|undefined
+ if(live.length&&cfg.method==="native"){
+  let data:any
+  try{data=await api("policies/test",{policy_names:live,url:"https://cp.cloudflare.com/generate_204"})}
+  catch(e){warning="原生测速不可用，未计为线路失败。"+(e instanceof Error?e.message:"请改用预热后复测")}
+  const aliases=live.map(id=>{
+   const name=external.get(id)
+   return name&&[...external.values()].filter(v=>v===name).length===1&&!local.has(name)&&!p["policy-groups"].includes(name)?name:""
+  })
+  values=parseNative(data,live,aliases,!!cfg.nativeSeconds)
+  if(!warning&&values.includes(-5))warning="原生测速未返回可识别数据，未计为线路失败。可改用预热后复测。格式 "+shape(data).slice(0,100)
+ }else if(live.length){
+  const result=await api("scripting/evaluate",{mock_type:"cron",script_text:makeJob(live,cfg.method==="warm"),timeout:7})
   const match=JSON.stringify(result??null).match(/SPROBE1:(-?\d+(?:,-?\d+)*):END/)
   if(!match)throw Error("Surge 未回传测速结果，请确认脚本权限。响应字段："+(typeof result==="object"?Object.keys(result||{}).slice(0,6).join(","):typeof result))
   values=match[1].split(",").map(Number)
   if(values.length!==live.length)throw Error("测速结果数量不匹配")
  }
- if(Storage.get<number>(R)!==reset)return {skipped:"history_reset"}
+ if(Storage.get<number>(R)!==reset||suffix(cfg)!==suffix())return {skipped:"history_reset"}
  let h=hist(),incomplete=0
  active.forEach((r,i)=>{
   const v=ids[i]?values[live.indexOf(ids[i]!)]:-4
   if(v<=-3)incomplete++
-  h=append(h,r,[t,v>=0?v:null,v>=0?"HTTPS":v===-1?"请求失败":v===-2?"非 204":v===-3?"未完成 · 调用失败":"未完成 · 请重新选择节点"])
+  h=append(h,r,[t,v>=0?v:null,v>=0?"OK":v===-5?"未完成 · 原生返回异常":v===-1?"请求失败":v===-2?"非 204":v===-3?"未完成 · 调用失败":"未完成 · 请重新选择节点"])
  })
- Storage.set(H,h);Storage.set(L,t)
- return {incomplete}
+ Storage.set(H+suffix(cfg),h);Storage.set(L+suffix(cfg),t)
+ return {incomplete,warning}
 }
 async function sample(force:boolean){
  if(running)return running
@@ -183,6 +197,6 @@ async function sample(force:boolean){
 export async function probeNow(){return {result:await sample(true)}}
 export async function loadDashboard():Promise<Dashboard>{
  if(!hasKey())return {snap:null,overview:null,connectionVerified:false,error:"请先设置 API Key"}
- try{const s=await sample(false);if(s.skipped)await policies();return dashboard(true,s.incomplete?"部分节点不可用，请重新读取线路":undefined)}
+ try{const s=await sample(false);if(s.skipped)await policies();return dashboard(true,s.warning??(s.incomplete?"部分节点不可用，请重新读取线路":undefined))}
  catch(e){return dashboard(false,e instanceof Error?e.message:"读取失败")}
 }

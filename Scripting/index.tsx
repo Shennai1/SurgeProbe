@@ -30,7 +30,7 @@ function HistoryTable({rows}:{rows:Row[]}){
   {label:"最高 ms",value:(r:Row)=>latency(r.max)},{label:"最低 ms",value:(r:Row)=>latency(r.min)},
   {label:"P50 ms",value:(r:Row)=>latency(r.median)},{label:"P95 ms",value:(r:Row)=>latency(r.p95)},
   {label:"抖动 ms",value:(r:Row)=>latency(r.jitter)},{label:"失败率",value:(r:Row)=>pct(r.failureRate)},
-  {label:"成功采样次数",value:(r:Row)=>String(r.count)},{label:"采样失败次数",value:(r:Row)=>String(r.incomplete??0)}
+  {label:"成功请求次数",value:(r:Row)=>String(r.count-r.failed)},{label:"请求失败次数",value:(r:Row)=>String(r.failed)},{label:"未完成次数",value:(r:Row)=>String(r.incomplete??0)}
  ]
  const groups=Array.from({length:Math.ceil(active.length/4)},(_,i)=>active.slice(i*4,i*4+4));
  const headHeight=26,rowHeight=21,gap=5
@@ -42,12 +42,12 @@ function HistoryTable({rows}:{rows:Row[]}){
  const row=(name:string,cells:any[],height=rowHeight)=><HStack key={name} spacing={gap} frame={{height}}>{label(name)}{cells}</HStack>
  return <VStack alignment="leading" spacing={12}>
   {groups.map((group,i)=>{
-   const hasStatus=group.some(r=>!!r.lastStatus&&r.lastStatus!=="HTTPS");
+   const hasStatus=group.some(r=>!!r.lastStatus&&r.lastStatus!=="HTTPS"&&r.lastStatus!=="OK");
    return <VStack key={"history-"+i} alignment="leading" spacing={0}>
     {row("线路",group.map(r=><Text key={r.id} font={11} fontWeight="semibold" foregroundStyle={routeHeaderColor(r.color)} lineLimit={1} minScaleFactor={0.65} accessibilityLabel={r.name} frame={cellFrame}>{r.name}</Text>),headHeight)}
     {metrics.map(m=>row(m.label,group.map(r=>value(r.id,m.value(r)))))}
     {row("最新时间",group.map(r=>value(r.id,r.lastAt?time(r.lastAt):"未采样",T2)))}
-    {hasStatus?row("最新状态",group.map(r=>value(r.id,r.lastStatus&&r.lastStatus!=="HTTPS"?String(r.lastStatus).startsWith("未完成")?"采样失败":String(r.lastStatus):"—",r.lastStatus==="HTTPS 失败"?RED:ORANGE))):null}
+    {hasStatus?row("最新状态",group.map(r=>value(r.id,r.lastStatus&&r.lastStatus!=="HTTPS"&&r.lastStatus!=="OK"?String(r.lastStatus).startsWith("未完成")?"采样失败":String(r.lastStatus):"—",r.lastStatus==="HTTPS 失败"?RED:ORANGE))):null}
    </VStack>
   })}
  </VStack>
@@ -87,7 +87,7 @@ function Main(){
  function openSettings(){setShowSettings(true);if(hasKey())void work(lookup)}
  function work(fn:()=>Promise<unknown>){if(actionLock.busy)return;actionLock.busy=true;setBusy(true);setNotice("");const task=(async()=>{try{await autosave.pause();await fn()}catch(e){setNotice(err(e))}finally{autosave.resume();actionLock.busy=false;setBusy(false);activeWork=null}})();activeWork=task;return task}
  async function reload(syncWidget=true){const next=await loadDashboard();const previous=d.overview,o=next.overview;setD(next);setConnection(next.connectionVerified===true?"verified":hasKey()?"failed":"missing");if(next.error)setNotice(next.error);if(next.snap){autosave.adopt(next.snap.config)}if(syncWidget&&o&&(o.profile!==previous?.profile||o.policy!==previous?.policy||o.exit!==previous?.exit||o.mode!==previous?.mode)){try{Widget.reloadAll()}catch{}}return next}
- async function refresh(){try{const result=await probeNow();const next=await reload(false);const status=result?.result;setNotice(status?.warning??next.error??(status?.skipped==="busy"?"采样器正在运行，请稍后刷新":status?.skipped==="no_routes"?"没有启用的线路":status?.skipped==="history_reset"?"历史数据已清除，请重新刷新":status?.skipped?"未执行采样":status?.incomplete?"有 "+status.incomplete+" 条线路采样失败":"采样完成"))}catch(e){await reload(false);throw e}finally{Widget.reloadAll()}}
+ async function refresh(){try{const result=await probeNow();const next=await reload(false);const status=result?.result;setNotice(status?.warning??next.error??(status?.skipped==="busy"?"采样器正在运行，请稍后刷新":status?.skipped==="no_routes"?"没有启用的线路":status?.skipped==="history_reset"?"历史数据已清除，请重新刷新":status?.skipped?"未执行采样":status?.incomplete?"有 "+status.incomplete+" 条线路采样失败":"采样完成"))}catch(e){setD(cached());throw e}finally{Widget.reloadAll()}}
  function editKey(value:string){setKey(value);setConnection(value.trim()||ready?"unverified":"missing")}
  function editPort(value:string){setPortText(value);setConnection(ready||key.trim()?"unverified":"missing")}
  async function testAndSave(){
@@ -99,7 +99,11 @@ function Main(){
  }
  async function lookup(){const r=await discover();setGroups(r.map(x=>x.group));setBuckets(r.map(x=>x.items));setGroupIndex(0);setCandidate(r[0].items[0].id);setNotice("已读取 "+r.length+" 组线路")}
  async function resetHistory(){const r=await clearHistory();setD(r.dashboard);setConfirmReset(false);setNotice("历史数据已清除，将从下一次采样重新积累");Widget.reloadAll()}
- async function returnToPanel(){if(!await autosave.flush())return;if(hasKey()){if(autosave.current.routes.some(r=>r.enabled&&!d.snap?.rows.find(x=>x.id===r.id)?.lastAt))await probeNow();await reload()}setShowSettings(false)}
+ async function returnToPanel(){
+  if(!await autosave.flush())return
+  setShowSettings(false)
+  if(hasKey())await reload()
+ }
  return <NavigationStack><ScrollView navigationTitle={showSettings?"探针设置":"Surge Probe"} navigationBarTitleDisplayMode="inline">
   <VStack alignment="leading" spacing={14} padding={16}>
     {showSettings?<HStack><Button title="返回面板" action={()=>void work(returnToPanel)} disabled={busy}/><Spacer/><Text font={12} foregroundStyle={saveState.phase==="error"?ORANGE:T2}>{({idle:"修改自动保存",pending:"等待保存",saving:"正在保存…",saved:"已保存",error:"未保存"} as const)[saveState.phase]}</Text></HStack>:<>
@@ -120,6 +124,16 @@ function Main(){
         <HStack spacing={6} frame={{maxWidth:"infinity"}}>{fieldLabel("端口")}<TextField title="" accessibilityLabel="端口" prompt="6171" value={portText} onChanged={editPort} disabled={busy} frame={{minWidth:0,maxWidth:"infinity"}}/><Button title="默认" action={()=>editPort(String(DEFAULT_API_PORT))} disabled={busy}/></HStack>
         {note("在 Surge 本机启用 HTTP API，填写其密钥与端口。仅连接 127.0.0.1，密钥保存在本机钥匙串。")}
       </Card>
+      <Card title="测速方式">
+       <Picker title="模式" value={cfg.method??"https"} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,method:v as Config["method"]}))}>
+        <Text tag="native">Surge 原生（试验）</Text><Text tag="https">HTTPS 请求耗时</Text><Text tag="warm">预热后复测</Text>
+       </Picker>
+       {cfg.method==="native"?<>
+        {note("使用 Surge 策略测速接口，目标为 Cloudflare。订阅节点可能不受支持。带单位的结果自动换算。")}
+        <Picker title="无单位数值按" value={cfg.nativeSeconds?"s":"ms"} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,nativeSeconds:v==="s"}))}><Text tag="ms">毫秒（默认）</Text><Text tag="s">秒</Text></Picker>
+       </>:note(cfg.method==="warm"?"先请求一次，成功后计时第二次 GET。可能复用连接，每条线路最多两次请求。":"记录一次 HTTPS 请求从发出到收到响应的时间。")}
+       {note("模式和原生单位分别保存历史。切换后返回面板，点刷新即可采样。")}
+      </Card>
       <Card title="探针周期">
         <Toggle title="开启自动采样" value={cfg.enabled} onChanged={v=>edit(x=>({...x,enabled:v}))} disabled={busy}/>
         <HStack spacing={6} frame={{maxWidth:"infinity"}}><Image systemName="timer" font={14} foregroundStyle={T2} frame={{width:19,alignment:"center"}} accessibilityHidden/><Text font={14} foregroundStyle={T1} accessibilityHidden>{"最短间隔"}</Text><Spacer minLength={8}/><Picker title="" accessibilityLabel="最短间隔 采样间隔" value={String(sampleIntervalOf(cfg))} onChanged={v=>edit(x=>({...x,cellularInterval:Number(v),interval:sampleIntervalOf({interval:Number(v)})}))} pickerStyle="menu" disabled={busy}>{SAMPLE_INTERVALS.map(m=><Text key={m} tag={String(m)}>{m} 分钟{m===DEFAULT_SAMPLE_INTERVAL?"（默认）":""}</Text>)}</Picker></HStack>
@@ -127,7 +141,7 @@ function Main(){
       </Card>
       <Card title="图表时间范围">
         <Picker title="最近时长" value={String(chartHoursOf(cfg))} onChanged={v=>edit(x=>({...x,chartHours:Number(v) as ChartHours}))} pickerStyle="menu" disabled={busy}>{CHART_HOURS.map(h=><Text key={h} tag={String(h)}>{h} 小时{h===6?"（默认）":""}</Text>)}</Picker>
-        {note(chartBucket(chartHoursOf(cfg))?`为保证图表可读性，曲线自动取 ${chartBucket(chartHoursOf(cfg))} 分钟中值，最新一次 HTTPS 延迟如实显示。\n超出纵轴的峰值用三角标记，图内峰值用实测点标记。`:"曲线展示原始采样，超出纵轴的峰值用三角标记。")}
+        {note(chartBucket(chartHoursOf(cfg))?`为保证图表可读性，曲线自动取 ${chartBucket(chartHoursOf(cfg))} 分钟中值，最新一次延迟如实显示。\n超出纵轴的峰值用三角标记，图内峰值用实测点标记。`:"曲线展示原始采样，超出纵轴的峰值用三角标记。")}
         {note("仅改变图表横轴展示范围，采样周期与 24 小时统计不变。\n历史不足时按现有数据缩放。")}
       </Card>
       <Card title={`图表监测线路 · 展示 ${displayed(cfg.routes).length}/4`}>
@@ -155,12 +169,12 @@ function Main(){
           {note("清除后无法恢复，图表将从下一次采样重新开始。")}
           <HStack spacing={10}><Button title="取消" action={()=>setConfirmReset(false)} disabled={busy}/><Button title="确认清除" action={()=>void work(resetHistory)} disabled={busy}/></HStack>
         </>}
-        {note("只清除本脚本历史，保留密钥与监测设置。")}
+        {note("只清除当前模式的历史，保留密钥与监测设置。")}
       </Card>
     </>:null}
     {!showSettings&&(hasPanelData(d)||rows.some(r=>r.count>0||(r.incomplete??0)>0))?<Card title="最近 24 小时历史明细">
       <HistoryTable rows={rows}/>
-      {note("HTTPS 请求耗时包含连接及响应时间。抖动取相邻成功耗时差的绝对值均值。接口异常不计入线路失败率。")}
+      {note("各测速模式单独统计。抖动取相邻成功耗时差的绝对值均值。接口异常不计入线路失败率。")}
     </Card>:null}
   </VStack>
  </ScrollView></NavigationStack>

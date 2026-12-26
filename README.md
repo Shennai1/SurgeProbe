@@ -1,10 +1,10 @@
 # Surge Probe · iOS
 
-## Scripting 版 · v0.1.1
+## Scripting 版 · v0.1.2
 
 [一键导入 Surge Probe](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FShennai1%2FSurgeProbe%2Fmain%2FScripting%2FSurge-Probe.zip%22%5D) · [下载 ZIP](https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe.zip) · [设置与使用](Scripting/README.md)
 
-此版本在 Scripting 内运行，可按策略组选择节点并查看曲线。无需启用下方卡片模块。更新时选择更新同名脚本。首次使用请在 Surge 开启本机 HTTP API。基于 [number5meme 的 Loon Probe](https://github.com/number5meme/Loon/tree/main/Plugin/LoonProbe) v0.5.7 改编。
+此版本在 Scripting 内运行，可按策略组选择节点，支持 HTTPS、Surge 原生（试验）及预热后复测。无需启用下方卡片模块。更新时选择更新同名脚本。首次使用请在 Surge 开启本机 HTTP API。基于 [number5meme 的 Loon Probe](https://github.com/number5meme/Loon/tree/main/Plugin/LoonProbe) v0.5.7 改编。
 
 ## Surge 原生卡片版
 

@@ -16,7 +16,7 @@ export function parseMcpPort(value:number|string):number{
  const raw=String(value).trim();if(!/^\d{1,5}$/.test(raw))throw Error("API 端口须为 1–65535")
  const n=Number(raw);if(!Number.isInteger(n)||n<1||n>65535)throw Error("API 端口须为 1–65535");return n
 }
-export type Config={interval:number,cellularInterval?:number,enabled:boolean,routes:Route[],chartHours?:ChartHours,exitPolicy?:string}
+export type Config={method?:"https"|"native"|"warm",nativeSeconds?:boolean,interval:number,cellularInterval?:number,enabled:boolean,routes:Route[],chartHours?:ChartHours,exitPolicy?:string}
 export type Row=Route & {lastAt:number|null,lastMs:number|null,lastStatus:number|string|null,count:number,failed:number,incomplete?:number,median:number|null,min:number|null,max:number|null,p95:number|null,jitter:number|null,failureRate:number|null,points:[number,number|null][],rawPoints?:[number,number|null][],spikePoints?:[number,number][]}
 export type Snapshot={version:number,config:Config,lastRun:number|null,rows:Row[],generatedAt:number}
 export type ExitReading=Pick<Row,"lastAt"|"lastMs"|"count"|"failureRate">&{reused?:boolean,reusedAt?:number,webMs?:number|null,webMeasured?:boolean,pairAt?:number}

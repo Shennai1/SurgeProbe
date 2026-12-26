@@ -146,7 +146,7 @@ export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6}:
  const source=(r:Row)=>r.rawPoints??r.points
  const series=visible.map(r=>source(r).filter(p=>p[0]>=start&&p[0]<=end).map(p=>p[1]))
  const data=series.flat().filter((n):n is number=>n!==null&&Number.isFinite(n)&&n>=0)
- if(!data.length)return <ChartEmpty title={visible.some(r=>r.count>0||(r.incomplete??0)>0)?"暂无有效延迟":"等待首次采样"} detail={visible.some(r=>r.count>0||(r.incomplete??0)>0)?"所选时段内没有成功的 HTTPS 测速记录。":"采样完成后将显示延迟走势。"} height={height}/>
+ if(!data.length)return <ChartEmpty title={visible.some(r=>r.count>0||(r.incomplete??0)>0)?"暂无有效延迟":"等待首次采样"} detail={visible.some(r=>r.count>0||(r.incomplete??0)>0)?"所选时段内没有成功的测速记录。":"采样完成后将显示延迟走势。"} height={height}/>
  const scale=curveAxis(visible.map(r=>r.points.filter(p=>p[0]>=start&&p[0]<=end).map(p=>p[1]))),pad=5
  const domain=scale.high-scale.low
  const fmt=(v:number)=>String(Math.round(v*10)/10)
@@ -212,7 +212,7 @@ export function Rows({rows,limit=4,fullBleed=false}:{rows:Row[],limit?:number,fu
  const items=displayed(rows).slice(0,limit)
  if(!items.length)return null
  return <VStack spacing={items.length===4?4:6} padding={fullBleed?{horizontal:22,top:9,bottom:12}:CARD_INSET} frame={{maxWidth:"infinity",maxHeight:fullBleed?"infinity":undefined,alignment:"topLeading"}} background={<RoundedRectangle cornerRadius={fullBleed?0:CARD_RADIUS} fill={CARD}/>}>
-   <HStack spacing={4}><Text font={10} foregroundStyle={T2} frame={{maxWidth:"infinity",alignment:"leading"}}>线路</Text><Text font={9} foregroundStyle={T2} frame={{width:48,alignment:"trailing"}}>HTTPS</Text><Text font={9} foregroundStyle={T2} frame={{width:43,alignment:"trailing"}}>抖动</Text><Text font={9} foregroundStyle={T2} frame={{width:44,alignment:"trailing"}}>失败率</Text></HStack>
+   <HStack spacing={4}><Text font={10} foregroundStyle={T2} frame={{maxWidth:"infinity",alignment:"leading"}}>线路</Text><Text font={9} foregroundStyle={T2} frame={{width:48,alignment:"trailing"}}>最新</Text><Text font={9} foregroundStyle={T2} frame={{width:43,alignment:"trailing"}}>抖动</Text><Text font={9} foregroundStyle={T2} frame={{width:44,alignment:"trailing"}}>失败率</Text></HStack>
    {items.map((r,i)=><HStack key={r.id} spacing={4}>
     <HStack spacing={4} frame={{maxWidth:"infinity",alignment:"leading"}}><Swatch color={r.color} index={i}/><Text font={12} fontWeight="semibold" foregroundStyle={T1} lineLimit={1} minScaleFactor={0.75}>{r.name}</Text></HStack>
     <Text font={11} monospacedDigit fontWeight="semibold" foregroundStyle={routeValueColor(r)} frame={{width:48,alignment:"trailing"}} {...textStyle}>{routeValue(r)}</Text>

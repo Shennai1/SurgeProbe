@@ -1,4 +1,4 @@
-# Surge Probe · Scripting 0.1.1
+# Surge Probe · Scripting 0.1.2
 
 基于 number5meme 的 [Loon Probe 0.5.7](https://github.com/number5meme/Loon/tree/main/Plugin/LoonProbe) 适配。保留上游图表、采样统计、自动保存、快捷指令入口和小组件布局。Surge 连接层及组内选择为新增代码。本项目为独立适配版本。
 
@@ -9,6 +9,15 @@
 ```text
 https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe.zip
 ```
+
+## 0.1.2 测速方式
+
+在齿轮设置中选择测速方式。保留原有 HTTPS 默认值。所有模式均使用 https://cp.cloudflare.com/generate_204 ，不改变当前出口。
+
+- Surge 原生（试验）调用 [POST /v1/policies/test](https://manual.nssurge.com/tools/http-api.html)。结果取接口返回值，不包含脚本调用耗时。订阅节点标识是否被支持、无单位数值的单位均需真机确认。带单位的结果优先按返回单位换算。无单位数值默认按毫秒，也可在设置中选择秒。无法识别的结果标为未完成，不计为线路失败。与 Surge 自带测试对比时，请使用相同节点和相同测试地址。
+- HTTPS 请求耗时沿用旧版的一次 GET 计时。
+- 预热后复测在首次 GET 返回 204 后再发起一次 GET，仅记录第二次耗时。首次失败计请求失败。连接复用由系统决定。流量和耗电可能增加。
+- 切换方式或原生单位后单独统计。清除历史只作用于当前选项。各模式都不提供 ICMP 或独立 TCP 握手耗时。
 
 ## 0.1.1 更新
 
@@ -32,7 +41,7 @@ https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe
 
 ## 采样
 
-使用 Surge 的 /v1/policies 与 /v1/policy_groups 读取策略，通过 /v1/scripting/evaluate 执行包内固定测速脚本，使用 $httpClient 按策略请求 https://cp.cloudflare.com/generate_204。每个启用线路每轮一次，目标站能看到出口 IP。超时或非 204 算请求失败。接口未回传结果不计入线路失败，不切换当前出口。指标为 HTTPS 请求耗时，不是 TCP 握手或网络丢包率。
+HTTPS 和预热模式使用 Surge 的 /v1/policies 与 /v1/policy_groups 读取策略，通过 /v1/scripting/evaluate 执行包内固定测速脚本，使用 $httpClient 按策略请求 https://cp.cloudflare.com/generate_204。目标站能看到出口 IP。超时或非 204 算请求失败。接口未回传结果不计入线路失败，不切换当前出口。指标为 HTTPS 请求耗时，不是 TCP 握手或网络丢包率。
 
 手动刷新立即采样。自动采样仅在打开或小组件刷新时检查时间，不保证每分钟执行。未安装 Cron。可通过 Scripting 快捷指令入口触发一次采样。仪表板最多展示 4 条，最多配置 12 条，保留最近 24 小时内最多 1440 个样本。
 

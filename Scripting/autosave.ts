@@ -1,7 +1,7 @@
 import {Config,Snapshot,chartHoursOf,sampleIntervalOf,cellularIntervalOf} from "./model"
 export type SaveState={phase:"idle"|"pending"|"saving"|"saved"|"error",error?:string}
 export type DraftRecord={base:Config,attempt?:Config,draft:Config}
-export const sameConfig=(a:Config,b:Config)=>JSON.stringify([a.interval,cellularIntervalOf(a),a.enabled,a.routes,chartHoursOf(a),a.exitPolicy??""])===JSON.stringify([b.interval,cellularIntervalOf(b),b.enabled,b.routes,chartHoursOf(b),b.exitPolicy??""])
+export const sameConfig=(a:Config,b:Config)=>JSON.stringify([a.method??"https",!!a.nativeSeconds,a.interval,cellularIntervalOf(a),a.enabled,a.routes,chartHoursOf(a),a.exitPolicy??""])===JSON.stringify([b.method??"https",!!b.nativeSeconds,b.interval,cellularIntervalOf(b),b.enabled,b.routes,chartHoursOf(b),b.exitPolicy??""])
 export function recoverDraft(base:Config,record?:DraftRecord|null):Config{
  try{if(record&&(sameConfig(base,record.base)||(record.attempt&&sameConfig(base,record.attempt)))&&!sameConfig(base,record.draft))return record.draft}catch{}
  return base
