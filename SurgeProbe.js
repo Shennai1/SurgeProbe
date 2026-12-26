@@ -1,9 +1,9 @@
-// Surge Probe for iOS 0.1.1 | local 24-hour HTTPS monitor
+// Surge Probe for iOS 0.1.3 | local 24-hour HTTPS monitor
 (function () {
   const key = 'SurgeProbe.ios.1', day = 86400000;
   const panel = typeof $input !== "undefined" && $input && $input.purpose === 'panel';
   const args = String(typeof $argument === 'string' ? $argument : '').split('|').map(x => x.trim());
-  const names = args.slice(0,4).filter((x,i,a) => x && a.indexOf(x) === i);
+  const names = args.slice(0,4).filter((x,i,a) => x && (i === 0 || x !== 'OFF') && a.indexOf(x) === i);
   const url = args[4], minutes = Number(args[5]);
   const started = Date.now();
   function finish(content, color, time) {
