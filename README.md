@@ -18,7 +18,7 @@ second、third、fourth 可选。填 DIRECT 可作直连对照。名称不要包
 
 minutes 默认 5，可选 1、2、3、4、5、6、10、12、15、20、30。iOS 休眠可能漏采，不补点。手动刷新会额外采样。定时采集和卡片重绘分开，返回策略页时才检查是否刷新。
 
-url 默认 https://cp.cloudflare.com/generate_204。可换为可信的 HTTPS 204 地址，所有线路共用。更换后下次采样重新积累历史。每轮每条线路发起一次 GET，目标站可看到各线路出口 IP。无需 MITM、MCP、API Key 或 Scripting。
+target 默认 cp.cloudflare.com/generate_204（自动添加 https://，只填域名和路径）。可换为可信的 HTTPS 204 地址，所有线路共用。更换后下次采样重新积累历史。每轮每条线路发起一次 GET，目标站可看到各线路出口 IP。无需 MITM、MCP、API Key 或 Scripting。
 
 
 
@@ -31,4 +31,3 @@ url 默认 https://cp.cloudflare.com/generate_204。可换为可信的 HTTPS 204
 历史保存于 Surge 本地脚本存储 SurgeProbe.ios.1，取消监测的线路在下一轮写入时移除。请只启用一份模块。
 
 若无卡片，检查模块开关、订阅和策略页面。若脚本下载失败，检查能否访问 raw.githubusercontent.com。若连续失败，先核对策略名称，再检查该线路能否访问测试地址并返回 204。
-
