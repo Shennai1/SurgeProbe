@@ -3,13 +3,15 @@ export const styles:number[][]=[[],[8,4],[11,4,2,4],[2,5]]
 export function axis(values:number[]){
  let min=Infinity,max=0;for(const n of values){if(Number.isFinite(n)&&n>=0){min=Math.min(min,n);max=Math.max(max,n)}}
  if(!Number.isFinite(min))return {low:0,high:100,mid:50,ticks:[100,50,0]}
- const pad=Math.min(25,Math.max(5,(max-min)*.04))
- const low=Math.max(0,Math.floor((min-pad)/50)*50)
- // Top is independently rounded to 50 ms, not tied to the display tick spacing.
- const high=Math.max(low+100,Math.ceil(max/50)*50)
- const step=50*Math.max(1,Math.ceil((high-low)/500))
- const ticks=[high];for(let n=low+Math.floor((high-low)/step)*step;n>low;n-=step){if(n<high)ticks.push(n)}ticks.push(low)
- return {low,high,mid:(low+high)/2,ticks}
+ // Fit nearby lines to four intervals, keeping at least 20 ms in view.
+ const pad=Math.max(2,(max-min)*.08)
+ const bottom=Math.max(0,min-pad),top=max+pad
+ const raw=Math.max(5,(top-bottom)/4)
+ const base=10**Math.floor(Math.log10(raw))
+ const step=[1,2,2.5,5,10,20].map(f=>base*f).find(v=>v>=raw&&Math.floor(bottom/v)*v+4*v>=top)??base*20
+ const center=Math.round((bottom+top)/(2*step))*step
+ const low=Math.max(0,center-2*step),high=low+4*step
+ return {low,high,mid:low+2*step,ticks:[high,high-step,high-2*step,high-3*step,low]}
 }
 // Scale to the plotted values, not the unplotted raw observations. Only
 // pronounced isolated values are excluded; the rounded axis is determined by
@@ -38,7 +40,7 @@ export function curveAxis(series:(number|null)[][]){
 export function axisLabels(ticks:number[],height:number,pad=5){
  if(ticks.length<=3)return ticks
  const n=ticks.length-1,high=ticks[0],low=ticks[n],span=high-low
- // Four or five labels at most; retain the 50 ms minor grid and exact bounds.
+ // Four or five labels at most; retain the minor grid and exact bounds.
  const divisions=n%3===0?3:n%4===0?4:n%2===0?2:3
  const candidates=Array.from({length:divisions+1},(_,i)=>ticks[Math.round(i*n/divisions)])
  const minGap=10,y=(v:number)=>(high-v)/span*(height-2*pad)

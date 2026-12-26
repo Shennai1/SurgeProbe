@@ -1,17 +1,17 @@
-import { VStack,HStack,ZStack,Text,Image,Spacer,RoundedRectangle,Rectangle,Capsule,PathShape,Path,Script,Link } from "scripting"
-import {Dashboard,Row,ms,pct,fmtBytes,displayed,ChartHours,DEFAULT_SAMPLE_INTERVAL} from "./model"
+import { GeometryReader,VStack,HStack,ZStack,Text,Image,Spacer,RoundedRectangle,Rectangle,Capsule,PathShape,Path,Script,Link } from "scripting"
+import {Dashboard,Row,ms,pct,fmtBytes,displayed,chartBucket,ChartHours,DEFAULT_SAMPLE_INTERVAL} from "./model"
 import {chartRange,clockLabel} from "./native"
 import {curveAxis,axisLabels,mergePeakMarkers,segments,drawLine,styles} from "./chart"
-export const T1={light:"#1C1C1E",dark:"#FFFFFF"},T2={light:"#6E6E73",dark:"#98989F"},CARD={light:"#F2F2F7",dark:"#2C2C2E"}
+export const T1={light:"#1C1C1E",dark:"#FFFFFF"} as const,T2={light:"#6E6E73",dark:"#98989F"} as const,CARD={light:"#F2F2F7",dark:"#2C2C2E"} as const
 export const BLUE="#007AFF",GREEN="#34C759",PURPLE="#AF52DE",ORANGE="#FF9500",RED="#FF3B30";
-const TEAL="#30B0C7",METRIC_GRAY={light:"#8E8E93",dark:"#98989F"};
+const TEAL="#30B0C7",METRIC_GRAY={light:"#8E8E93",dark:"#98989F"} as const;
 const textStyle={lineLimit:1,minScaleFactor:0.65}
-const LINEGRID={light:"#E5E5EA",dark:"#343438"},MAJORGRID={light:"#D1D1D6",dark:"#48484A"},MARKER_BORDER={light:"#FFFFFF",dark:"#1C1C1E"}
+const LINEGRID={light:"#E5E5EA",dark:"#343438"} as const,MAJORGRID={light:"#D1D1D6",dark:"#48484A"} as const,MARKER_BORDER={light:"#FFFFFF",dark:"#1C1C1E"} as const
 // The same line pattern in the chart and route table.
 const SWATCH_WIDTH=26
 const CARD_INSET={horizontal:10,vertical:8},CARD_RADIUS=12
 function Swatch({color,index}:{color:string,index:number}){
- return <PathShape frame={{width:SWATCH_WIDTH,height:6}} fill="clear" stroke={{shapeStyle:color,strokeStyle:{lineWidth:1.35,lineCap:"round",dash:styles[index%4],lineJoin:"round"}}} draw={(p:any,s:any)=>{p.move({x:1,y:s.height/2});p.addLine({x:s.width-1,y:s.height/2})}}/>
+ return <PathShape frame={{width:SWATCH_WIDTH,height:6}} fill="clear" stroke={{shapeStyle:color as `#${string}`,strokeStyle:{lineWidth:1.35,lineCap:"round",dash:styles[index%4],lineJoin:"round"}}} draw={(p:any,s:any)=>{p.move({x:1,y:s.height/2});p.addLine({x:s.width-1,y:s.height/2})}}/>
 }
 // Keep connection state separate from empty chart and sampling states.
 export function panelState(d:Dashboard){
@@ -38,10 +38,10 @@ export function routeHeaderColor(color:string){
   for(let step=0;step<=100;step++){v=rgb.map(n=>Math.round(n+(toward-n)*step/100));if(contrast(v,bg)>=4.5)break}
   return "#"+v.map(n=>n.toString(16).padStart(2,"0")).join("").toUpperCase()
  }
- return {light:adjusted([242,242,247],0),dark:adjusted([44,44,46],255)}
+ return {light:adjusted([242,242,247],0) as `#${string}`,dark:adjusted([44,44,46],255) as `#${string}`}
 }
-const STATE_HINT={light:"#6E6E73",dark:"#98989F"}
-const STATE_BLUE={light:"#0066CC",dark:"#64B5FF"}
+const STATE_HINT={light:"#6E6E73",dark:"#98989F"} as const
+const STATE_BLUE={light:"#0066CC",dark:"#64B5FF"} as const
 export function EmptyPanel({d,compact=false,medium=false,action}:{d:Dashboard,compact?:boolean,medium?:boolean,action?:any}){
  const state=panelState(d)
  if(!("title" in state))return null
@@ -77,7 +77,7 @@ export function Header(p:{d:Dashboard,action?:any,compact?:boolean,logoLink?:boo
    {p.action??null}
  </HStack>
 }
-function Stat(p:{label:string,value:string,color?:string,icon?:string,dense?:boolean}){
+function Stat(p:{label:string,value:string,color?:`#${string}`,icon?:string,dense?:boolean}){
  return <VStack alignment="center" spacing={p.dense?2:3} frame={{maxWidth:"infinity",alignment:"center"}}>
   <HStack spacing={3}>{p.icon?<Image systemName={p.icon} font={9} foregroundStyle={p.color??T2}/>:null}<Text {...textStyle} font={9} foregroundStyle={T2}>{p.label}</Text></HStack>
   <Text lineLimit={1} minScaleFactor={0.8} font={14} fontWeight="semibold" monospacedDigit foregroundStyle={T1} frame={{height:17}}>{p.value}</Text>
@@ -85,15 +85,16 @@ function Stat(p:{label:string,value:string,color?:string,icon?:string,dense?:boo
 }
 export function latencyColor(n:number|null|undefined,failed=false,reused=false){
  if(reused||(!failed&&(n==null||!Number.isFinite(n)||n<0)))return METRIC_GRAY
- if(failed||n! >= 250)return {light:"#FF3B30",dark:"#FF453A"}
- if(n! >= 150)return {light:"#B58000",dark:"#FFD60A"}
- return {light:"#248A3D",dark:"#30D158"}
+ if(failed||n! >= 250)return {light:"#FF3B30",dark:"#FF453A"} as const
+ if(n! >= 150)return {light:"#B58000",dark:"#FFD60A"} as const
+ return {light:"#248A3D",dark:"#30D158"} as const
 }
 function exitValues(d:Dashboard){
  const o=d.overview,r=o?.exitReading??d.snap?.rows.find(x=>x.node===o?.exit&&x.enabled)
  const reused=o?.exitReading?.reused===true
- const failed=r?.lastMs==null&&!!r?.count&&!reused
- const tcp=reused?"复用":failed?"失败":ms(r?.lastMs)
+ const incomplete=String(d.snap?.rows.find(x=>x.enabled)?.lastStatus).startsWith("未完成")
+ const failed=!incomplete&&r?.lastMs==null&&!!r?.count&&!reused
+ const tcp=incomplete?"未完成":reused?"复用":failed?"失败":ms(r?.lastMs)
  const webMeasured=o?.exitReading?.webMeasured===true,webMs=o?.exitReading?.webMs,webFailed=webMeasured&&webMs==null
  const web=webMeasured?(webFailed?"失败":ms(webMs)):"—"
  return {o,tcp,web,tcpColor:latencyColor(r?.lastMs,failed,reused),webColor:latencyColor(webMeasured?webMs:undefined,webFailed)}
@@ -138,9 +139,9 @@ function ExitContent({d,medium=false,dense=false,compact=false,horizontalInset=1
 export function Summary({d,compact=false,horizontalInset=1}:{d:Dashboard,compact?:boolean,horizontalInset?:number}){
  return <ExitSection><ExitContent d={d} compact={compact} horizontalInset={horizontalInset}/></ExitSection>
 }
-export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6}:{rows:Row[],height?:number,interval?:number,hours?:ChartHours}){
+export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6,range,cursor,inspect}:{rows:Row[],height?:number,interval?:number,hours?:ChartHours,range?:ReturnType<typeof chartRange>,cursor?:number|null,inspect?:(at:number)=>void}){
  const visible=displayed(rows)
- const {start,end,span}=chartRange(visible,Date.now(),hours)
+ const {start,end,span}=range??chartRange(visible,Date.now(),hours)
  if(!visible.length)return <ChartEmpty title="暂无展示线路" detail="在设置中启用线路并开启面板展示。" height={height}/>
 
  const source=(r:Row)=>r.rawPoints??r.points
@@ -161,7 +162,7 @@ export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6}:
   for(const [t,v] of source(r)){if(t>=start&&t<=end&&v!==null&&Number.isFinite(v)&&v>scale.high)overflow.set(t,v)}
   return {inside:[...inside.entries()] as [number,number][],overflow:[...overflow.entries()] as [number,number][]}
  }
- function groups(r:Row,size:any){return segments(r.points.filter(p=>p[0]>=start&&p[0]<=end),(t,v)=>({x:xAt(t,size.width),y:pad+(1-Math.max(0,Math.min(1,(v-scale.low)/domain)))*(size.height-2*pad)}),Math.max(30,interval*2)*60000)}
+ function groups(r:Row,size:any){return segments(r.points.filter(p=>p[0]>=start&&p[0]<=end),(t,v)=>({x:xAt(t,size.width),y:pad+(1-Math.max(0,Math.min(1,(v-scale.low)/domain)))*(size.height-2*pad)}),Math.max(30,interval*2,chartBucket(hours)*2)*60000)}
  return <VStack alignment="leading" spacing={4}>
  <ZStack frame={{maxWidth:"infinity",height}}>
   {/* Transparent chart; every grid rule begins to the right of the labels. */}
@@ -184,20 +185,33 @@ export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6}:
     })}
    </VStack>
    <ZStack frame={{maxWidth:"infinity",height}} clipped>
-    {visible.map((r,i)=><PathShape key={"line-"+r.id} fill="clear" stroke={{shapeStyle:r.color,strokeStyle:{lineWidth:1.35,lineCap:"round",lineJoin:"round",dash:styles[i]}}} draw={(path:any,s:any)=>{drawLine(path,groups(r,s))}}/>)}
-    {visible.map(r=><PathShape key={"marker-"+r.id} fill={r.color} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.7}}} draw={(path:any,s:any)=>{
-     const all=groups(r,s).flat(),latest=r.points.filter(p=>p[0]>=start&&p[0]<=end).slice(-1)[0],validLatest=latest&&latest[1]!==null&&Number.isFinite(latest[1]),dots=all.length<=12?all:validLatest?all.slice(-1):[]
+    {visible.map((r,i)=><PathShape key={"line-"+r.id} fill="clear" stroke={{shapeStyle:r.color as `#${string}`,strokeStyle:{lineWidth:1.35,lineCap:"round",lineJoin:"round",dash:styles[i]}}} draw={(path:any,s:any)=>{drawLine(path,groups(r,s))}}/>)}
+    {visible.map(r=><PathShape key={"marker-"+r.id} fill={r.color as `#${string}`} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.7}}} draw={(path:any,s:any)=>{
+     const runs=groups(r,s),all=runs.flat(),latest=r.points.filter(p=>p[0]>=start&&p[0]<=end).slice(-1)[0],validLatest=latest&&latest[1]!==null&&Number.isFinite(latest[1]),dots=all.length<=12?all:runs.flatMap((run,j)=>run.length===1||validLatest&&j===runs.length-1?run.slice(-1):[])
      for(let i=0;i<dots.length;i++){const p=dots[i],isLatest=validLatest&&i===dots.length-1;if(isLatest&&Number(latest[1])>scale.high)continue;const radius=isLatest?2.05:1.2;path.addEllipse({x:p.x-radius,y:p.y-radius,width:radius*2,height:radius*2})}
     }}/>)}
-    {visible.filter(r=>peakMarkers(r).inside.length>0).map(r=><PathShape key={"peak-"+r.id} fill={r.color} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.65}}} draw={(path:any,size:any)=>{
+    {visible.filter(r=>peakMarkers(r).inside.length>0).map(r=><PathShape key={"peak-"+r.id} fill={r.color as `#${string}`} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.65}}} draw={(path:any,size:any)=>{
       for(const [t,v] of mergePeakMarkers(peakMarkers(r).inside,span,Math.max(1,size.width-2*pad))){const x=xAt(t,size.width),y=pad+(1-Math.max(0,Math.min(1,(v-scale.low)/domain)))*(size.height-2*pad),radius=1.65;path.addEllipse({x:x-radius,y:y-radius,width:radius*2,height:radius*2})}
     }}/>)}
-    {visible.filter(r=>peakMarkers(r).overflow.length>0).map(r=><PathShape key={"overflow-"+r.id} fill={r.color} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.5}}} draw={(path:any,size:any)=>{
+    {visible.filter(r=>peakMarkers(r).overflow.length>0).map(r=><PathShape key={"overflow-"+r.id} fill={r.color as `#${string}`} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:0.5}}} draw={(path:any,size:any)=>{
       const width=Math.max(1,size.width-2*pad),peaks=peakMarkers(r).overflow,latest=r.points.filter(p=>p[0]>=start&&p[0]<=end).slice(-1)[0]
       const clipped=latest&&latest[1]!==null&&Number.isFinite(latest[1])&&latest[1]>scale.high
       const selected=clipped?[...mergePeakMarkers(peaks.filter(([t])=>Math.abs(t-latest[0])>=span*9/width),span,width),latest as [number,number]]:mergePeakMarkers(peaks,span,width)
       for(const [t,v] of selected){const x=xAt(t,size.width),y=pad+(1-Math.max(0,Math.min(1,(v-scale.low)/domain)))*(size.height-2*pad),top=Math.max(1,y-3),bottom=Math.min(size.height-1,y+2.5);path.move({x,y:top});path.addLine({x:x-2.75,y:bottom});path.addLine({x:x+2.75,y:bottom});path.addLine({x,y:top})}
     }}/>)}
+    {cursor!=null?<PathShape fill="clear" stroke={{shapeStyle:BLUE,strokeStyle:{lineWidth:1.2,dash:[3,2]}}} draw={(path:any,s:any)=>{
+     const x=xAt(cursor,s.width);path.move({x,y:0});path.addLine({x,y:s.height})
+    }}/>:null}
+    {cursor!=null?visible.map(r=><PathShape key={"cursor-"+r.id} fill={r.color as `#${string}`} stroke={{shapeStyle:MARKER_BORDER,strokeStyle:{lineWidth:1.6}}} draw={(path:any,s:any)=>{
+     const v=source(r).find(a=>a[0]===cursor)?.[1]
+     if(v==null)return
+     const x=xAt(cursor,s.width),y=pad+(1-Math.max(0,Math.min(1,(v-scale.low)/domain)))*(s.height-2*pad)
+     path.addEllipse({x:x-3.8,y:y-3.8,width:7.6,height:7.6})
+    }}/>):null}
+    {inspect?<GeometryReader frame={{height,maxWidth:"infinity"}}>{g=>{
+      const pick=(x:number)=>inspect(Math.round(start+span*Math.min(1,Math.max(0,(x-pad)/Math.max(1,g.size.width-2*pad)))))
+      return <Rectangle fill="#007AFF" opacity={0.002} frame={{width:g.size.width,height}} onTapGesture={{perform:p=>pick(p.x)}}/>
+    }}</GeometryReader>:null}
    </ZStack>
   </HStack>
  </ZStack>
@@ -206,24 +220,24 @@ export function Trend({rows,height=86,interval=DEFAULT_SAMPLE_INTERVAL,hours=6}:
  </VStack>
 }
 const routeIncomplete=(r:Row)=>typeof r.lastStatus==="string"&&r.lastStatus.startsWith("未完成")
-const routeValue=(r:Row)=>routeIncomplete(r)?"采样失败":r.lastMs==null&&r.count?"失败":ms(r.lastMs)
+const routeValue=(r:Row)=>routeIncomplete(r)?"未完成":r.lastMs==null&&r.count?"失败":ms(r.lastMs)
 const routeValueColor=(r:Row)=>routeIncomplete(r)?ORANGE:r.lastMs==null&&r.count?RED:T1
 export function Rows({rows,limit=4,fullBleed=false}:{rows:Row[],limit?:number,fullBleed?:boolean}){
  const items=displayed(rows).slice(0,limit)
  if(!items.length)return null
  return <VStack spacing={items.length===4?4:6} padding={fullBleed?{horizontal:22,top:9,bottom:12}:CARD_INSET} frame={{maxWidth:"infinity",maxHeight:fullBleed?"infinity":undefined,alignment:"topLeading"}} background={<RoundedRectangle cornerRadius={fullBleed?0:CARD_RADIUS} fill={CARD}/>}>
-   <HStack spacing={4}><Text font={10} foregroundStyle={T2} frame={{maxWidth:"infinity",alignment:"leading"}}>线路</Text><Text font={9} foregroundStyle={T2} frame={{width:48,alignment:"trailing"}}>最新</Text><Text font={9} foregroundStyle={T2} frame={{width:43,alignment:"trailing"}}>抖动</Text><Text font={9} foregroundStyle={T2} frame={{width:44,alignment:"trailing"}}>失败率</Text></HStack>
+   <HStack spacing={4}><Text font={10} foregroundStyle={T2} frame={{maxWidth:"infinity",alignment:"leading"}}>线路</Text><Text font={9} foregroundStyle={T2} frame={{width:48,alignment:"trailing"}}>最新</Text><Text font={9} foregroundStyle={T2} frame={{width:43,alignment:"trailing"}}>相邻波动</Text><Text font={9} foregroundStyle={T2} frame={{width:50,alignment:"trailing"}}>请求失败率</Text></HStack>
    {items.map((r,i)=><HStack key={r.id} spacing={4}>
     <HStack spacing={4} frame={{maxWidth:"infinity",alignment:"leading"}}><Swatch color={r.color} index={i}/><Text font={12} fontWeight="semibold" foregroundStyle={T1} lineLimit={1} minScaleFactor={0.75}>{r.name}</Text></HStack>
     <Text font={11} monospacedDigit fontWeight="semibold" foregroundStyle={routeValueColor(r)} frame={{width:48,alignment:"trailing"}} {...textStyle}>{routeValue(r)}</Text>
     <Text font={11} monospacedDigit foregroundStyle={T2} frame={{width:43,alignment:"trailing"}} {...textStyle}>{ms(r.jitter)}</Text>
-    <Text font={11} monospacedDigit foregroundStyle={(r.failureRate??0)>0?RED:T1} frame={{width:44,alignment:"trailing"}} {...textStyle}>{pct(r.failureRate)}</Text>
+    <Text font={11} monospacedDigit foregroundStyle={(r.failureRate??0)>0?RED:T1} frame={{width:50,alignment:"trailing"}} {...textStyle}>{pct(r.failureRate)}</Text>
    </HStack>)}
  </VStack>
 }
 export function Footer({d,dense=false}:{d:Dashboard,dense?:boolean}){
  const rows=d.snap?.rows.filter(x=>x.enabled)??[], n=rows.reduce((a,r)=>a+r.count,0),fail=rows.reduce((a,r)=>a+r.failed,0)
- return <HStack spacing={5} padding={{horizontal:2,vertical:dense?1:2}}><Stat dense={dense} label="线路" icon="point.3.connected.trianglepath.dotted" color={BLUE} value={String(rows.length)}/><Stat dense={dense} label="样本" icon="chart.bar.fill" color={TEAL} value={String(n)}/><Stat dense={dense} label="失败" icon="exclamationmark.circle" color={ORANGE} value={String(fail)}/><Stat dense={dense} label="失败率" icon="percent" color={PURPLE} value={n?pct(fail/n):"—"}/></HStack>
+ return <HStack spacing={5} padding={{horizontal:2,vertical:dense?1:2}}><Stat dense={dense} label="线路" icon="point.3.connected.trianglepath.dotted" color={BLUE} value={String(rows.length)}/><Stat dense={dense} label="样本" icon="chart.bar.fill" color={TEAL} value={String(n)}/><Stat dense={dense} label="失败" icon="exclamationmark.circle" color={ORANGE} value={String(fail)}/><Stat dense={dense} label="请求失败率" icon="percent" color={PURPLE} value={n?pct(fail/n):"—"}/></HStack>
 }
 
 export function CompactRoutes({rows,fullBleed=false,status,dense=false}:{rows:Row[],fullBleed?:boolean,status?:string,dense?:boolean}){

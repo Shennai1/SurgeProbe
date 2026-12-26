@@ -1,7 +1,8 @@
+import {rateRoutes} from "./analysis"
 import {parseNative,shape,report} from "./policyTest"
 import {fetch as sFetch} from "scripting"
-import {append,snapshot,Histories} from "./native"
-import {Config,Dashboard,DEFAULT,validate,DEFAULT_API_PORT,parseMcpPort,sampleIntervalOf} from "./model"
+import {analyze,classify,append,snapshot,Histories} from "./native"
+import {Config,Dashboard,DEFAULT,validate,chartHoursOf,DEFAULT_API_PORT,parseMcpPort,sampleIntervalOf} from "./model"
 const KEY="surge-probe-ios-key",P="surge-probe-port",C="surge-probe-config",H="surge-probe-history",L="surge-probe-last",R="surge-probe-reset"
 function secret(){try{return Keychain.get(KEY,{synchronizable:false})}catch{return null}}
 export const hasKey=()=>!!secret()
@@ -10,7 +11,53 @@ export const localConfig=():Config=>Storage.get<Config>(C)??DEFAULT
 const DIAG="surge-probe-parser-013"
 export const diagnostic=()=>Storage.get<ReturnType<typeof report>>(DIAG)
 const suffix=(cfg=localConfig())=>cfg.method==="native"?(cfg.nativeSeconds?"-native-s":"-native-ms")+(cfg.nativeField?"-"+encodeURIComponent(cfg.nativeField):""):cfg.method==="warm"?"-warm":""
-const hist=()=>Storage.get<Histories>(H+suffix())??{}
+// Six-hour UTC storage slots. A rolling seven-day interval intersects up to
+// 29 slots. Only the current slot is written on each sampling pass.
+const SLOT=6*3600000, SLOTS=29
+type Block={slot:number,rows:Histories}
+const slotKey=(mode:string,slot:number)=>"surge-probe-week-v1:"+mode+":"+((slot%SLOTS+SLOTS)%SLOTS)
+function readBlock(mode:string,slot:number):Histories{
+ const block=Storage.get<Block>(slotKey(mode,slot))
+ return block?.slot===slot?block.rows:{}
+}
+function writeBlock(mode:string,slot:number,rows:Histories){
+ if(Storage.set(slotKey(mode,slot),{slot,rows})===false)throw Error("未能保存采样，请检查本机存储空间")
+}
+function hist(hours=24,now=Date.now(),cfg=localConfig()):Histories{
+ const mode=suffix(cfg),from=now-hours*3600000
+ const out:Histories={}
+ function merge(part:Histories){
+  for(const r of cfg.routes){
+   const block=part[r.id]
+   if(!block||block.node!==r.node)continue
+   for(const s of block.samples){
+    if(s[0]<from||s[0]>now)continue
+    if(!out[r.id])out[r.id]={node:r.node,samples:[]}
+    out[r.id].samples.push(s)
+   }
+  }
+ }
+ // The previous build's data is read in place. New samples go only to slots.
+ const old=Storage.get<Histories>(H+mode)
+ if(old)merge(old)
+ for(let i=Math.floor(from/SLOT);i<=Math.floor(now/SLOT);i++)merge(readBlock(mode,i))
+ return out
+}
+function deleteHistory(mode:string){
+ for(let i=0;i<SLOTS;i++)Storage.remove(slotKey(mode,i))
+ Storage.remove(H+mode)
+}
+function cleanOld(mode:string,now:number){
+ // Prune closed slots after downtime and retire legacy records only on expiry.
+ const cutoff=now-7*86400000,edge=Math.floor(cutoff/SLOT)
+ const legacy=Storage.get<Histories>(H+mode)
+ if(legacy&&!(Object.values(legacy) as Histories[string][]).some(r=>r.samples.some(s=>s[0]>=cutoff)))Storage.remove(H+mode)
+ for(let i=edge;i<edge+SLOTS;i++){
+  const k=slotKey(mode,i),b=Storage.get<Block>(k)
+  if(b&&b.slot<edge)Storage.remove(k)
+ }
+}
+
 const last=()=>Storage.get<number>(L+suffix())??null
 async function api(path:string,data?:unknown,key=secret(),port=localPort()){
  if(!key)throw Error("请先设置 API Key")
@@ -126,24 +173,66 @@ export async function discover(){
  return catalog(p,groups,await selectDetails())
 }
 export async function saveConfig(cfg:Config){
- validate(cfg);Storage.set(C,cfg);return snapshot(cfg,hist(),last())
+ validate(cfg);Storage.set(C,cfg);return snapshot(cfg,hist(Math.max(24,chartHoursOf(cfg)),Date.now(),cfg),last())
 }
-function dashboard(connected:boolean,error?:string):Dashboard{
- const cfg=localConfig(),snap=snapshot(cfg,hist(),last()),r=snap.rows.find(x=>x.enabled)
+function dashboard(connected:boolean,error?:string,widget=false):Dashboard{
+ const cfg=localConfig(),now=Date.now()
+ // Widgets only need the 24-hour score and a one-day chart.
+ const target=widget?{...cfg,chartHours:24 as const}:cfg
+ const history=hist(Math.max(24,chartHoursOf(target)),now,target)
+ const snap=snapshot(target,history,last(),now),r=snap.rows.find(x=>x.enabled)
+ if(widget){
+  const [from,to]=Storage.get<number[]>("surge-probe-peak-hours-v1")??[19,23]
+  const ratings=rateRoutes(snap.rows,analyze(cfg,history,from,to,now,1),1)
+  for(const row of snap.rows){
+   const rating=ratings.find(x=>x.id===row.id)
+   row.score=rating?.score
+   row.reference=rating?.peakIncluded===false
+  }
+ }
  const summary=r?{...r,webMeasured:r.p95!=null,webMs:r.p95}:undefined
- return {snap,overview:connected||last()?{profile:"Surge",mode:cfg.method==="native"?"Surge 原生":cfg.method==="warm"?"复测":"HTTPS",policy:"首条监测线路",exit:r?.name??"—",exitReading:summary,updated:last()??Date.now()}:null,
+ return {snap,overview:connected||last()?{profile:"Surge",mode:cfg.method==="native"?"Surge 原生":cfg.method==="warm"?"复测":"HTTPS",policy:"首条监测线路",exit:r?.name??"—",exitReading:summary,updated:last()??0}:null,
  connectionVerified:connected,error,stale:!!error,sampleInterval:sampleIntervalOf(cfg)}
 }
 export const cached=()=>dashboard(false)
-export async function clearHistory(){Storage.set(R,Date.now());Storage.set(H+suffix(),{});Storage.set(L+suffix(),0);return {dashboard:dashboard(hasKey())}}
+export async function clearHistory(){Storage.set(R,Date.now());deleteHistory(suffix());Storage.set(L+suffix(),0);return {dashboard:dashboard(hasKey())}}
 // Only serialized policy strings enter this fixed local Surge job. No API key, remote code or response bodies.
 export function makeJob(ids:string[],warm=false){
  return '(function(){var ids='+JSON.stringify(ids).replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029")+',pending=ids.length,out=[];'+
  'ids.forEach(function(id,i){var t=Date.now(),sent=false;function finish(v){if(sent)return;sent=true;out[i]=v;if(--pending)return;var mark="SPROBE1:"+out.join(",")+":END";console.log(mark);$done({result:mark});}'+
  'function request(pre){t=Date.now();try{$httpClient.get({url:"https://cp.cloudflare.com/generate_204",policy:id,timeout:'+(warm?3:5)+',"auto-redirect":false,"auto-cookie":false,headers:{"Cache-Control":"no-cache"}},function(e,r){if(pre&&!e&&Number(r&&r.status)===204)return request(false);finish(e||!r?-1:Number(r.status)===204?Math.max(0,Date.now()-t):-2)})}catch(e){finish(-3)}}request('+String(warm)+')})})();'
 }
+const CROSS="surge-probe-google-check-v1"
+export const crossEnabled=()=>Storage.get<boolean>(CROSS)!==false
+export const setCrossEnabled=(on:boolean)=>Storage.set(CROSS,on)
+export function insights(from:number,to:number,days:1|7=7){
+ const cfg=localConfig(),now=Date.now(),history=hist(days*24,now,cfg)
+ const data=analyze(cfg,history,from,to,now,days),rows=snapshot(cfg,history,last(),now,days,false).rows
+ return {...data,rows,ratings:rateRoutes(rows,data,days)}
+}
+const reading=(v:number)=>v>0?v+" ms":v===-1?"超时":"未完成"
+export function crossHistory(){
+ const cfg=localConfig()
+ if(cfg.method!=="native")return []
+ const h=hist(),now=Date.now()
+ return cfg.routes.filter(r=>r.enabled&&h[r.id]?.node===r.node).flatMap(r=>
+  h[r.id].samples.filter(s=>s[3]&&s[0]>=now-86400000&&s[0]<=now).map(s=>({
+   at:s[0],name:r.name,reason:s[3]!.reason,primary:reading(s[1]??-1),other:reading(s[3]!.google)
+  }))).sort((a,b)=>b.at-a.at)
+}
+export async function compareOnce(){
+ if(running)return "正在采样，请稍后再试"
+ if(localConfig().method!=="native")return "请先保存原生测速设置"
+ const task:Promise<{comparison?:string,warning?:string,skipped?:string}>=run(true,true)
+ running=task
+ try{
+  const result=await task
+  return result.comparison||result.warning||"没有可对照的固定节点"
+ }finally{running=undefined}
+}
 let running:Promise<any>|undefined
-async function run(force:boolean){
+async function run(force:boolean,compare=false){
+ const checks=new Map<string,{reason:string,google:number}>()
  const cfg=localConfig(),t=Date.now(),reset=Storage.get<number>(R),active=cfg.routes.filter(r=>r.enabled)
  if(!active.length)return {skipped:"no_routes"}
  const histCache=hist()
@@ -196,6 +285,32 @@ async function run(force:boolean){
    const sample=info.fields.map(x=>x.key+"="+x.value).join(" · ")||shape(data).slice(0,100)
    warning="原生匹配 "+info.matched+"/"+info.total+" · "+sample+"。"+(info.matched<info.total?"请在设置中尝试逐条测试。":"请核对设置中的延迟字段与单位。")
   }
+  if((compare||crossEnabled())&&Storage.get<number>(R)===reset&&suffix(cfg)===suffix()){
+   const candidates=live.map((id,i)=>{
+    const route=active[ids.indexOf(id)],history=histCache[route.id]
+    const reason=compare?"手动":classify(history?.node===route.node?history.samples:[],t,values[i],sampleIntervalOf(cfg),true).reason
+    return {id,i,route,reason}
+   }).filter(x=>x.reason&&!p["policy-groups"].includes(x.id)&&x.id!=="DIRECT"&&(values[x.i]>0||values[x.i]===-1))
+   async function verify(batch:typeof candidates){
+    const keys=batch.map(x=>x.id),labels=batch.map(x=>aliases[x.i])
+    let google=keys.map(()=>-5)
+    try{
+     const body=await api("policies/test",{policy_names:keys,url:"https://www.google.com/generate_204"})
+     google=parseNative(body,keys,labels,!!cfg.nativeSeconds,cfg.nativeField)
+    }catch{}
+    batch.forEach((x,j)=>checks.set(x.id,{reason:x.reason,google:google[j]??-5}))
+   }
+   if(cfg.nativeSingle){
+    for(let i=0;i<candidates.length;i+=3)await Promise.all(candidates.slice(i,i+3).map(x=>verify([x])))
+   }else if(candidates.length)await verify(candidates)
+   if(compare){
+    const lines=live.map((id,i)=>{
+     const c=checks.get(id)
+     return active[ids.indexOf(id)].name+" · Cloudflare "+reading(values[i])+" · Google "+(c?reading(c.google):"未测试")
+    })
+    return {comparison:lines.length?"手动对照（不计入历史）\n"+lines.join("\n"):undefined,warning}
+   }
+  }
  }else if(live.length){
   const result=await api("scripting/evaluate",{mock_type:"cron",script_text:makeJob(live,cfg.method==="warm"),timeout:7})
   const match=JSON.stringify(result??null).match(/SPROBE1:(-?\d+(?:,-?\d+)*):END/)
@@ -203,14 +318,22 @@ async function run(force:boolean){
   values=match[1].split(",").map(Number)
   if(values.length!==live.length)throw Error("测速结果数量不匹配")
  }
+ if(compare)return {comparison:"无可用固定节点，检查节点选择后重试"}
  if(Storage.get<number>(R)!==reset||suffix(cfg)!==suffix())return {skipped:"history_reset"}
- let h=hist(),incomplete=0
+ const mode=suffix(cfg),slot=Math.floor(t/SLOT)
+ const existing=readBlock(mode,slot)
+ let h=existing,incomplete=0
+ const recent=hist(24,t,cfg)
  active.forEach((r,i)=>{
   const v=ids[i]?values[live.indexOf(ids[i]!)]:-4
   if(v<=-3)incomplete++
-  h=append(h,r,[t,v>=0?v:null,v>=0?"OK":v===-5?"未完成 · 原生返回异常":v===-1?"请求失败":v===-2?"非 204":v===-3?"未完成 · 调用失败":"未完成 · 请重新选择节点"])
+  const prior=recent[r.id]
+  const mark=classify(prior?.node===r.node?prior.samples:[],t,v,sampleIntervalOf(cfg),cfg.method==="native")
+  h=append(h,r,[t,v>=0?v:null,v>=0?"OK":v===-5?"未完成 · 原生返回异常":v===-1?"请求失败":v===-2?"非 204":v===-3?"未完成 · 调用失败":"未完成 · 请重新选择节点",checks.get(ids[i]??""),mark])
  })
- Storage.set(H+suffix(cfg),h);Storage.set(L+suffix(cfg),t)
+ writeBlock(mode,slot,h)
+ Storage.set(L+mode,t)
+ if(!Object.keys(existing).length)cleanOld(mode,t)
  return {incomplete,warning}
 }
 async function sample(force:boolean){
@@ -219,8 +342,8 @@ async function sample(force:boolean){
  try{return await running}finally{running=undefined}
 }
 export async function probeNow(){return {result:await sample(true)}}
-export async function loadDashboard():Promise<Dashboard>{
+export async function loadDashboard(widget=false):Promise<Dashboard>{
  if(!hasKey())return {snap:null,overview:null,connectionVerified:false,error:"请先设置 API Key"}
- try{const s=await sample(false);if(s.skipped)await policies();return dashboard(true,s.warning??(s.incomplete?"部分节点不可用，请重新读取线路":undefined))}
- catch(e){return dashboard(false,e instanceof Error?e.message:"读取失败")}
+ try{const s=await sample(false);if(s.skipped)await policies();return dashboard(true,s.warning??(s.incomplete?"部分节点不可用，请重新读取线路":undefined),widget)}
+ catch(e){return dashboard(false,e instanceof Error?e.message:"读取失败",widget)}
 }

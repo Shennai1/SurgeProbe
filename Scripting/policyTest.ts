@@ -27,25 +27,29 @@ const clean=(s:string)=>s.normalize("NFC").replace(/[\u200b\ufe0f]/g,"").trim()
 function resolveRows(body:any,ids:string[],aliases:string[]){
  const root=fieldsOf(body)
  const array=Array.isArray(root)
- const entries:[string,any][]=array?root.map((x:any)=>[x?.identifier??x?.policy_name??x?.policy??x?.name,x]):Object.entries(root??{})
+ const identity=(x:any)=>x?.identifier??x?.policy_name??x?.policy??x?.name
+ const direct=!array&&typeof identity(root)==="string"
+ const entries:[string,any][]=array?root.map((x:any)=>[identity(x),x]):direct?[[identity(root),root]]:Object.entries(root??{})
+ const requested=[...ids,...aliases].filter(Boolean).map(clean)
  return ids.map((id,i)=>{
-  const keys=[id]
   const alias=aliases[i]
-  if(alias&&alias!==id&&!ids.includes(alias)&&aliases.filter(a=>a===alias).length===1)keys.push(alias)
+  const keys=[id]
+  if(alias&&alias!==id&&requested.filter(x=>x===clean(alias)).length===1)keys.push(alias)
   for(const k of keys){
    const exact=entries.filter(([key])=>key===k)
-   if(exact.length===1)return exact[0][1]
-   const matches=entries.filter(([key])=>typeof key==="string"&&clean(key)===clean(k))
-   if(matches.length===1&&[...ids,...aliases].filter(a=>a&&clean(a)===clean(k)).length===1)return matches[0][1]
+   if(exact.length>1)return undefined
+   const matches=exact.length?exact:entries.filter(([key])=>typeof key==="string"&&clean(key)===clean(k))
+   if(!matches.length)continue
+   if(matches.length!==1||(!exact.length&&requested.filter(x=>x===clean(k)).length!==1))return undefined
+   const row=matches[0][1],tag=identity(row)
+   if(tag!=null&&(typeof tag!=="string"||!keys.some(key=>tag===key||(clean(key)===clean(tag)&&requested.filter(x=>x===clean(key)).length===1))))return undefined
+   return row
   }
-  if(ids.length===1){
-   if(array&&root.length===1&&!entries[0][0])return root[0]
-   if(!array&&root&&typeof root==="object"&&!root.identifier&&!root.policy_name&&!root.name&&!root.policy){
-    if(entries.length===1&&entries[0][1]&&typeof entries[0][1]==="object")return entries[0][1]
-    return root
-   }
-   if(typeof root==="number"||typeof root==="string")return root
-  }
+  // A single named result for another policy is never an anonymous reading.
+  if(ids.length!==1||direct)return undefined
+  if(array)return root.length===1&&entries[0][0]==null?root[0]:undefined
+  if(typeof root==="number"||typeof root==="string")return root
+  if(entries.some(([k,v])=>/^(receive|latency|delay|rtt|ms|time|value|http|status|error|benchmark|latency_ms|latency_s)$/i.test(k)&&typeof v!=="object"))return root
   return undefined
  })
 }
@@ -58,6 +62,7 @@ function metric(row:any,scale:number,field:string):number{
  if(row.error||row.success===false)return -5
  if(/^(ms|milliseconds?)$/i.test(row.unit))scale=1
  else if(/^(s|seconds?)$/i.test(row.unit))scale=1000
+ else if(row.unit)return -5
  if(field)return fieldOK(field)&&own(row,field)?latency(row[field],explicit(field.toLowerCase())||scale):-5
  // iOS policy tests may expose several component timings together.
  // Keep receive distinct from connection setup and first-round total.
@@ -73,14 +78,13 @@ function metric(row:any,scale:number,field:string):number{
  return -5
 }
 export function parseNative(body:any,ids:string[],aliases:string[],seconds:boolean,field=""){
+ if(typeof body?.unit==="string"&&body.unit&&!/^(ms|milliseconds?|s|seconds?)$/i.test(body.unit))return ids.map(()=>-5)
  const scale=/^(s|seconds?)$/i.test(body?.unit)?1000:/^(ms|milliseconds?)$/i.test(body?.unit)?1:seconds?1000:1
  return resolveRows(body,ids,aliases).map(row=>metric(row,scale,field))
 }
 export function report(body:any,ids:string[],aliases:string[]){
  const rows=resolveRows(body,ids,aliases)
- const root=fieldsOf(body)
- const objects=Object.values(root??{}).filter(x=>x&&typeof x==="object"&&!Array.isArray(x))
- const row=rows.find(r=>r&&typeof r==="object"&&objects.includes(r))??objects[0]
+ const row=rows.find(r=>r&&typeof r==="object"&&!Array.isArray(r))
  const fields:{key:string,value:number}[]=[]
  if(row)for(const [key,v] of Object.entries(row)){
   if(fieldOK(key)&&!ids.includes(key)&&!aliases.includes(key)&&typeof v==="number"&&Number.isFinite(v)&&Math.abs(v)<1e7)fields.push({key,value:Number(v.toPrecision(6))})

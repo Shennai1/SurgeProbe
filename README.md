@@ -1,10 +1,18 @@
-# Surge Probe · iOS
+# Surge Probe · iOS 与 Mac
 
-## Scripting 版 · v0.1.4
+## Scripting 版 · v0.2.0
 
 [一键导入 Surge Probe](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FShennai1%2FSurgeProbe%2Fmain%2FScripting%2FSurge-Probe.zip%22%5D) · [下载 ZIP](https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe.zip) · [设置与使用](Scripting/README.md)
 
 此版本在 Scripting 内运行，可按策略组选择节点，支持 HTTPS、Surge 原生（试验）及预热后复测。无需启用下方卡片模块。更新时选择更新同名脚本。首次使用请在 Surge 开启本机 HTTP API。基于 [number5meme 的 Loon Probe](https://github.com/number5meme/Loon/tree/main/Plugin/LoonProbe) v0.5.7 改编。
+
+### 0.2.0 更新
+
+- **线路评分**可切换近 24 小时与近 7 天。点开线路查看各项得分和样本量。高峰数据不够时标注参考分。
+- **曲线查值**可点击图表、指定时间或逐轮查看原始记录。无采样时保留空档。
+- **面板与小组件**把评分、高峰、异常和明细分开显示。小组件按近 24 小时展示，支持单线路、多线路和带趋势图的布局。
+
+Mac 上可保持脚本面板运行并最小化。退出后面板定时器停止，小组件刷新由系统调度。此版本不安装后台采样模块。请参阅[采样规则与评分依据](Scripting/README.md)。
 
 ## Surge 原生卡片版
 

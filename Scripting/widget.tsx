@@ -1,60 +1,71 @@
 import {VStack,HStack,Text,Image,Spacer,Button,Link,Script,Widget} from "scripting"
 import {loadDashboard} from "./client"
-import {Header,Summary,Trend,Rows,Footer,CompactRoutes,BriefExit,SamplingInterval,EmptyPanel,PanelActionLabel,panelState,hasPanelData,T1,T2,BLUE,ORANGE} from "./views"
-import {displayed,time,chartHoursOf,cellularIntervalOf,maxSampleInterval} from "./model"
+import {Header,Trend,EmptyPanel,PanelActionLabel,panelState,hasPanelData,T1,T2,BLUE,ORANGE,routeHeaderColor} from "./views"
+import {Row,displayed,time,ms,pct,sampleIntervalOf} from "./model"
 import {RefreshIntent} from "./app_intents"
+
+const shared={lineLimit:1,minScaleFactor:0.68}
+const rating=(r:Row)=>r.score==null?"—":(r.reference?"≈":"")+r.score
+const value=(r:Row)=>String(r.lastStatus).startsWith("未完成")?"未完成":r.lastMs==null&&r.count?"失败":ms(r.lastMs)
+function Grid({rows,dense}:{rows:Row[],dense:boolean}){
+ const cell=(label:string,width:number,strong=false)=><Text font={strong?12:10} fontWeight={strong?"semibold":"regular"} foregroundStyle={strong?T1:T2} monospacedDigit {...shared} frame={{width,alignment:"trailing"}}>{label}</Text>
+ return <VStack spacing={dense?2:5} alignment="leading">
+  <HStack spacing={3}><Text font={10} foregroundStyle={T2}>近 24 小时</Text><Spacer minLength={1}/>{cell("最新",54)}{cell("P95",52)}{cell("评分",36)}</HStack>
+  {rows.map(r=><HStack key={r.id} spacing={3}>
+   <Text font={12} fontWeight="medium" foregroundStyle={routeHeaderColor(r.color)} frame={{maxWidth:"infinity",alignment:"leading"}} {...shared}>{r.name}</Text>
+   {cell(value(r),54,true)}{cell(ms(r.p95),52)}{cell(rating(r),36,true)}
+  </HStack>)}
+ </VStack>
+}
 async function main(){
- const d=await loadDashboard()
- const fam=String(Widget.family),small=fam==="systemSmall",large=fam.includes("Large"),smallDense=small&&Number(Widget.displaySize?.height)<155
+ const d=await loadDashboard(true)
+ const small=Widget.family==="systemSmall",large=String(Widget.family).includes("Large")
+ const height=Number(Widget.displaySize?.height)||(large?340:160)
+ const dense=height<160
  const url=Script.createRunURLScheme("Surge Probe")
  const settingsURL=Script.createRunURLScheme("Surge Probe",{page:"settings"})
- const stamp=d.overview?.updated??d.snap?.lastRun
- const refresh=<Button intent={RefreshIntent(undefined)} buttonStyle="plain"><HStack spacing={4}>{stamp?<Text font={9} foregroundStyle={T2} lineLimit={1} monospacedDigit>{time(stamp)}</Text>:null}<Image systemName="arrow.clockwise" font={12} foregroundStyle={BLUE}/></HStack></Button>
- const state=panelState(d)
- const action=state.kind==="setup"?undefined:refresh
- const rows=d.snap?.rows??[], count=displayed(rows).length
+ const rows=displayed(d.snap?.rows??[]),first=rows[0],state=panelState(d)
+ const at=d.snap?.lastRun,step=sampleIntervalOf(d.snap?.config)
+ const stale=at!=null&&Date.now()-at>step*90000
+ const warn=d.error||d.stale?state.kind==="cached"?"离线缓存":"采样异常":stale?"数据已旧":""
+ const refresh=<Button intent={RefreshIntent(undefined)} buttonStyle="plain" accessibilityLabel="刷新测速"><HStack spacing={3}>
+  <Text font={10} foregroundStyle={warn?ORANGE:T2} monospacedDigit {...shared}>{at?time(at):"—"}</Text><Image systemName="arrow.clockwise" font={12} foregroundStyle={BLUE}/>
+ </HStack></Button>
  let content
  if(!hasPanelData(d)){
-  const label="action" in state&&state.action?<PanelActionLabel title={state.action} compact={small||!large}/>:null
-  const emptyAction=small?label:label?<Link url={settingsURL}>{label}</Link>:null
-  content=<VStack alignment="leading" spacing={small?4:6} padding={large?12:0} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}}>
-   <Header d={d} compact={small} action={action} logoLink={!small} bodyURL={!small?settingsURL:undefined}/>
-   <EmptyPanel d={d} compact={small} medium={!large&&!small} action={emptyAction}/>
+  const label="action" in state&&state.action?<PanelActionLabel title={state.action} compact={!large}/>:null
+  content=<VStack alignment="leading" spacing={5}><Header d={d} compact={small}/>
+   <EmptyPanel d={d} compact={small} medium={!large&&!small} action={small?label:label?<Link url={settingsURL}>{label}</Link>:null}/>
   </VStack>
- }else if(small) content=<VStack alignment="leading" spacing={3}>
-  <Header d={d} compact/>
-  <VStack alignment="leading" spacing={smallDense?2:3} padding={{top:smallDense?0:2}}><Text font={smallDense?9:10} foregroundStyle={T2} lineLimit={1} minScaleFactor={0.7}>{d.overview?.policy??"当前出口"}</Text><Text font={smallDense?15:16} fontWeight="semibold" foregroundStyle={T1} lineLimit={1} minScaleFactor={0.65} fixedSize={{horizontal:false,vertical:true}}>{d.overview?.exit==="—"?d.overview.exitNote??"—":d.overview?.exit??"—"}</Text></VStack>
-  <Spacer minLength={0}/>
-  <CompactRoutes rows={rows}/>
-  <Spacer minLength={0}/><HStack>{d.cronInterval&&!d.error&&!d.stale?<SamplingInterval d={d} compact/>:<Text font={9} foregroundStyle={d.error?ORANGE:T2} lineLimit={1}>{d.error?(state.kind==="cached"?"离线缓存":"采样异常"):"更新"}</Text>}<Spacer minLength={0}/>{refresh}</HStack>
- </VStack>
- else if(large) content=<VStack alignment="leading" spacing={0} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}}>
-   <VStack alignment="leading" spacing={4} padding={{top:12,horizontal:12,bottom:7}}>
-    <Header d={d} action={action} logoLink bodyURL={url}/>
-    <Link url={url}><VStack alignment="leading" spacing={6}><Summary d={d} horizontalInset={2}/><Footer d={d}/>
-     <Trend rows={rows} height={(count===4?97:count===3?112:count===2?132:count===1?146:95)+(count>0?2:0)+(count>0&&!d.error?15:0)} hours={chartHoursOf(d.snap?.config)} interval={maxSampleInterval(d.snap?.config)}/>
-     {d.error?<Text font={9} foregroundStyle={ORANGE} lineLimit={1}>{state.kind==="cached"?"显示上次缓存":"采样暂未更新"}</Text>:null}
-    </VStack></Link>
-   </VStack>
-   {count?<Link url={url}><Rows rows={rows} limit={4} fullBleed/></Link>:<Spacer minLength={0}/>}
- </VStack>
- else {
-  // The header has a stable size; divide the actual widget height into three
-  // equal bands. Give the route band extra space only for a cache warning.
-  const measured=Number(Widget.displaySize?.height),height=Number.isFinite(measured)&&measured>=120?measured:168
-  const headerHeight=Math.min(36,Math.max(30,Math.round(height*36/168))),section=(height-headerHeight)/3,warningExtra=d.error?Math.min(8,section/5):0
-  const bodyHeight=section-warningExtra/2,routeHeight=section+warningExtra
-  content=<VStack alignment="leading" spacing={0} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}}>
-   <VStack padding={{horizontal:10}} frame={{height:headerHeight,maxWidth:"infinity",alignment:"center"}}><Header d={d} action={action} logoLink bodyURL={url}/></VStack>
-   <Link url={url}><BriefExit d={d} height={bodyHeight}/></Link>
-   <Link url={url}><VStack frame={{height:bodyHeight,maxWidth:"infinity",alignment:"center"}} padding={{horizontal:8}}><Footer d={d} dense={bodyHeight<36}/></VStack></Link>
-   <Link url={url}><VStack spacing={0} frame={{height:routeHeight,maxWidth:"infinity",alignment:"center"}}><CompactRoutes rows={rows} fullBleed dense={!!d.error&&routeHeight<46} status={d.error?(state.kind==="cached"?"显示上次缓存":"采样暂未更新"):undefined}/></VStack></Link>
+ }else if(!first){
+  content=<VStack alignment="leading" spacing={8}><Header d={d} compact={small}/><Text font={12} foregroundStyle={T2}>请在设置中启用线路并开启面板展示</Text></VStack>
+ }else if(small){
+  content=<VStack alignment="leading" spacing={dense?2:4}>
+   <HStack><Image systemName="waveform.path.ecg" foregroundStyle={BLUE} font={13}/><Text font={10} foregroundStyle={T2}>24h</Text><Spacer minLength={1}/>{refresh}</HStack>
+   <Spacer minLength={0}/>
+   <Text font={12} fontWeight="semibold" foregroundStyle={routeHeaderColor(first.color)} {...shared}>{first.name}</Text>
+   <Text font={dense?22:26} fontWeight="bold" monospacedDigit foregroundStyle={T1} {...shared}>{value(first)}</Text>
+   <HStack><Text font={10} foregroundStyle={T2}>P95</Text><Spacer/><Text font={11} monospacedDigit>{ms(first.p95)}</Text></HStack>
+   <Spacer minLength={0}/>
+   <HStack><Text font={10} foregroundStyle={warn?ORANGE:T2} {...shared}>{warn||(first.score==null?"待积累":first.reference?"参考分":"综合分")}</Text><Spacer/><Text font={13} fontWeight="semibold" foregroundStyle={BLUE}>{rating(first)}</Text></HStack>
+  </VStack>
+ }else{
+  const info=warn||(rows.some(r=>r.reference&&r.score!=null)?"≈ 参考分 · 未计高峰":rows.some(r=>r.score==null)?"— 暂无评分":"综合分 · 含高峰")
+  content=<VStack spacing={dense?3:6} alignment="leading">
+   <Header d={d} action={refresh} logoLink bodyURL={url}/>
+   <Spacer minLength={0}/>
+   {large?<Link url={url}><VStack spacing={6} alignment="leading">
+    <HStack><Text font={12} foregroundStyle={T2}>24 小时趋势</Text><Spacer/><Text font={11} foregroundStyle={T2}>{"首条 "+first.count+" 次 · 失败率 "+pct(first.failureRate)}</Text></HStack>
+    <Trend rows={rows} hours={24} height={Math.max(65,Math.min(160,height-145-rows.length*21))} interval={step}/>
+   </VStack></Link>:null}
+   <Link url={url}><Grid rows={rows} dense={!large}/></Link>
+   <Spacer minLength={0}/>
+   <HStack><Text font={10} foregroundStyle={warn?ORANGE:T2} {...shared}>{info}</Text><Spacer minLength={1}/><Text font={10} foregroundStyle={T2} {...shared}>{"展示 "+rows.length+" 条"}</Text></HStack>
   </VStack>
  }
- Widget.present(<VStack alignment="leading" padding={small?{horizontal:12,vertical:10}:hasPanelData(d)||large?0:9} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}} widgetURL={hasPanelData(d)?url:settingsURL}>{content}</VStack>,{policy:"after",date:new Date(Date.now()+Math.max(1,d.sampleInterval??cellularIntervalOf(d.snap?.config))*60000)})
+ Widget.present(<VStack alignment="leading" padding={{horizontal:small?11:13,vertical:dense?8:11}} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}} widgetURL={hasPanelData(d)&&first?url:settingsURL}>{content}</VStack>,{policy:"after",date:new Date(Date.now()+Math.max(1,step)*60000)})
 }
 void main().catch(()=>{
- const d={snap:null,overview:null,error:"连接失败",connectionVerified:false};
- const url=Script.createRunURLScheme("Surge Probe",{page:"settings"}),small=String(Widget.family)==="systemSmall",large=String(Widget.family).includes("Large");
- Widget.present(<VStack alignment="leading" spacing={6} padding={12} frame={{maxWidth:"infinity",maxHeight:"infinity"}} widgetURL={url}><Header d={d} compact={small}/><EmptyPanel d={d} compact={small} medium={!large&&!small} action={<Link url={url}><PanelActionLabel title="前往设置" compact={small||!large}/></Link>}/></VStack>)
+ const url=Script.createRunURLScheme("Surge Probe",{page:"settings"})
+ Widget.present(<VStack alignment="leading" spacing={6} padding={12} widgetURL={url}><Text fontWeight="bold">Surge Probe</Text><Text font={12}>暂时无法刷新，点按检查设置</Text></VStack>)
 })

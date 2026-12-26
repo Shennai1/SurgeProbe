@@ -7,24 +7,24 @@ export const cellularIntervalOf=(cfg?:{cellularInterval?:number}):SampleInterval
 export const effectiveInterval=(cfg:Config|undefined,wifi:boolean):SampleInterval=>wifi?sampleIntervalOf(cfg):cellularIntervalOf(cfg)
 export const maxSampleInterval=(cfg?:Config):number=>Math.max(sampleIntervalOf(cfg),cellularIntervalOf(cfg))
 export const sampleIntervalOf=(cfg?:{interval?:number}):SampleInterval=>SAMPLE_INTERVALS.includes(cfg?.interval as SampleInterval)?cfg!.interval as SampleInterval:DEFAULT_SAMPLE_INTERVAL
-export type ChartHours=1|3|6|12|24
-export const CHART_HOURS:ChartHours[]=[1,3,6,12,24]
+export type ChartHours=1|3|6|12|24|72|168
+export const CHART_HOURS:ChartHours[]=[1,3,6,12,24,72,168]
 export const chartHoursOf=(cfg?:{chartHours?:number}):ChartHours=>CHART_HOURS.includes(cfg?.chartHours as ChartHours)?cfg!.chartHours as ChartHours:6
-export const chartBucket=(hours:ChartHours):number=>({1:0,3:3,6:5,12:10,24:15})[hours]
+export const chartBucket=(hours:ChartHours):number=>({1:0,3:3,6:5,12:10,24:15,72:30,168:60})[hours]
 export const DEFAULT_API_PORT=6171
 export function parseMcpPort(value:number|string):number{
  const raw=String(value).trim();if(!/^\d{1,5}$/.test(raw))throw Error("API 端口须为 1–65535")
  const n=Number(raw);if(!Number.isInteger(n)||n<1||n>65535)throw Error("API 端口须为 1–65535");return n
 }
 export type Config={method?:"https"|"native"|"warm",nativeField?:string,nativeSingle?:boolean,nativeSeconds?:boolean,interval:number,cellularInterval?:number,enabled:boolean,routes:Route[],chartHours?:ChartHours,exitPolicy?:string}
-export type Row=Route & {lastAt:number|null,lastMs:number|null,lastStatus:number|string|null,count:number,failed:number,incomplete?:number,median:number|null,min:number|null,max:number|null,p95:number|null,jitter:number|null,failureRate:number|null,points:[number,number|null][],rawPoints?:[number,number|null][],spikePoints?:[number,number][]}
+export type Row=Route & {lastAt:number|null,lastMs:number|null,lastStatus:number|string|null,count:number,failed:number,incomplete?:number,mean?:number|null,median:number|null,min:number|null,max:number|null,p95:number|null,jitter:number|null,failureRate:number|null,points:[number,number|null][],score?:number|null,reference?:boolean,pairs?:number,missingAt?:number[],rawPoints?:[number,number|null][],spikePoints?:[number,number][]}
 export type Snapshot={version:number,config:Config,lastRun:number|null,rows:Row[],generatedAt:number}
 export type ExitReading=Pick<Row,"lastAt"|"lastMs"|"count"|"failureRate">&{reused?:boolean,reusedAt?:number,webMs?:number|null,webMeasured?:boolean,pairAt?:number}
 export type Overview={mode:string,profile:string,exit:string,policy?:string,exitNote?:string,exitReading?:ExitReading,up?:number,down?:number,active?:number,mem?:number,updated:number}
 export type Dashboard={snap:Snapshot|null,overview:Overview|null,connectionVerified?:boolean,sampleInterval?:number,cronInterval?:{wifi:boolean,minutes:number},error?:string,stale?:boolean}
 export const MAX_VISIBLE=4
 export function displayed<T extends {enabled:boolean,visible:boolean}>(rows:T[]):T[]{return rows.filter(r=>r.enabled&&r.visible).slice(0,MAX_VISIBLE)}
-export const COLORS=["#34A853","#0A84FF","#8059DB","#FF9500","#FF3B30","#00A5A8","#AF52DE","#64748B"]
+export const COLORS: `#${string}`[]=["#34A853","#0A84FF","#8059DB","#FF9500","#FF3B30","#00A5A8","#AF52DE","#64748B"]
 export const DIRECT_URL="https://cp.cloudflare.com/generate_204"
 export const PROXY_URL="https://cp.cloudflare.com/generate_204"
 export const DEFAULT:Config={interval:DEFAULT_SAMPLE_INTERVAL,cellularInterval:DEFAULT_CELLULAR_INTERVAL,enabled:true,chartHours:6,routes:[{id:"direct",node:"DIRECT",name:"DIRECT",color:COLORS[0],url:DIRECT_URL,enabled:true,visible:true}]}
