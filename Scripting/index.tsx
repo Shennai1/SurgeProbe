@@ -1,5 +1,5 @@
 import {Navigation,NavigationStack,Script,ScrollView,VStack,HStack,Text,Image,Spacer,Button,SecureField,TextField,Toggle,Picker,RoundedRectangle,useState,useEffect,Widget} from "scripting"
-import {hasKey,saveKey,localPort,localConfig,cached,loadDashboard,discover,saveConfig,probeNow,clearHistory,Choice} from "./client"
+import {diagnostic,hasKey,saveKey,localPort,localConfig,cached,loadDashboard,discover,saveConfig,probeNow,clearHistory,Choice} from "./client"
 import {Config,Dashboard,Route,Row,COLORS,newRoute,pct,time,MAX_VISIBLE,displayed,CHART_HOURS,ChartHours,chartHoursOf,chartBucket,parseMcpPort,DEFAULT_API_PORT,SAMPLE_INTERVALS,DEFAULT_SAMPLE_INTERVAL,sampleIntervalOf,DEFAULT_CELLULAR_INTERVAL,cellularIntervalOf,maxSampleInterval} from "./model"
 import {Header,Summary,Trend,Rows,Footer,EmptyPanel,panelState,hasPanelData,PanelActionLabel,routeHeaderColor,T1,T2,CARD,BLUE,GREEN,ORANGE,RED} from "./views"
 import {MonitorAutosave,SaveState,DraftRecord,recoverDraft,sameConfig} from "./autosave"
@@ -53,6 +53,7 @@ function HistoryTable({rows}:{rows:Row[]}){
  </VStack>
 }
 function Main(){
+ const diag=diagnostic()
  const [key,setKey]=useState("")
  const [portText,setPortText]=useState(String(localPort()))
  const [ready,setReady]=useState(hasKey())
@@ -130,6 +131,14 @@ function Main(){
        </Picker>
        {cfg.method==="native"?<>
         {note("使用 Surge 策略测速接口，目标为 Cloudflare。订阅节点可能不受支持。带单位的结果自动换算。")}
+        <Toggle title="逐条测试" value={!!cfg.nativeSingle} onChanged={v=>edit(x=>({...x,nativeSingle:v}))} disabled={busy}/>
+        {note("仅在批量匹配失败时开启。每个节点单独调用接口，不按返回顺序猜测节点。")}
+        {diag?note("上次匹配 "+diag.matched+"/"+diag.total+" · 首条返回 "+(diag.fields.map(x=>x.key+"="+x.value).join(" · ")||"暂无数值字段")):null}
+        <Picker title="延迟字段" value={cfg.nativeField||""} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,nativeField:String(v)}))}>
+         <Text tag="">自动识别</Text>
+         {[...new Set([...(diag?.fields.map(x=>x.key)??[]),...(cfg.nativeField?[cfg.nativeField]:[])])].map(k=><Text key={k} tag={k}>{k}</Text>)}
+        </Picker>
+        {note("只选择已确认含义的耗时字段。字段与单位分别保存历史。")}
         <Picker title="无单位数值按" value={cfg.nativeSeconds?"s":"ms"} pickerStyle="menu" disabled={busy} onChanged={v=>edit(x=>({...x,nativeSeconds:v==="s"}))}><Text tag="ms">毫秒（默认）</Text><Text tag="s">秒</Text></Picker>
        </>:note(cfg.method==="warm"?"先请求一次，成功后计时第二次 GET。可能复用连接，每条线路最多两次请求。":"记录一次 HTTPS 请求从发出到收到响应的时间。")}
        {note("模式和原生单位分别保存历史。切换后返回面板，点刷新即可采样。")}

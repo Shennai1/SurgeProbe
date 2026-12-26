@@ -1,6 +1,6 @@
 # Surge Probe · iOS
 
-## Scripting 版 · v0.1.2
+## Scripting 版 · v0.1.3
 
 [一键导入 Surge Probe](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FShennai1%2FSurgeProbe%2Fmain%2FScripting%2FSurge-Probe.zip%22%5D) · [下载 ZIP](https://raw.githubusercontent.com/Shennai1/SurgeProbe/main/Scripting/Surge-Probe.zip) · [设置与使用](Scripting/README.md)
 

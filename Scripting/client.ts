@@ -1,4 +1,4 @@
-import {parseNative,shape} from "./policyTest"
+import {parseNative,shape,report} from "./policyTest"
 import {fetch as sFetch} from "scripting"
 import {append,snapshot,Histories} from "./native"
 import {Config,Dashboard,DEFAULT,validate,DEFAULT_API_PORT,parseMcpPort,sampleIntervalOf} from "./model"
@@ -7,7 +7,9 @@ function secret(){try{return Keychain.get(KEY,{synchronizable:false})}catch{retu
 export const hasKey=()=>!!secret()
 export const localPort=()=>parseMcpPort(Storage.get<number>(P)??DEFAULT_API_PORT)
 export const localConfig=():Config=>Storage.get<Config>(C)??DEFAULT
-const suffix=(cfg=localConfig())=>cfg.method==="native"?(cfg.nativeSeconds?"-native-s":"-native-ms"):cfg.method==="warm"?"-warm":""
+const DIAG="surge-probe-parser-013"
+export const diagnostic=()=>Storage.get<ReturnType<typeof report>>(DIAG)
+const suffix=(cfg=localConfig())=>cfg.method==="native"?(cfg.nativeSeconds?"-native-s":"-native-ms")+(cfg.nativeField?"-"+encodeURIComponent(cfg.nativeField):""):cfg.method==="warm"?"-warm":""
 const hist=()=>Storage.get<Histories>(H+suffix())??{}
 const last=()=>Storage.get<number>(L+suffix())??null
 async function api(path:string,data?:unknown,key=secret(),port=localPort()){
@@ -164,14 +166,36 @@ async function run(force:boolean){
  let warning:string|undefined
  if(live.length&&cfg.method==="native"){
   let data:any
-  try{data=await api("policies/test",{policy_names:live,url:"https://cp.cloudflare.com/generate_204"})}
-  catch(e){warning="原生测速不可用，未计为线路失败。"+(e instanceof Error?e.message:"请改用预热后复测")}
+
   const aliases=live.map(id=>{
    const name=external.get(id)
    return name&&[...external.values()].filter(v=>v===name).length===1&&!local.has(name)&&!p["policy-groups"].includes(name)?name:""
   })
-  values=parseNative(data,live,aliases,!!cfg.nativeSeconds)
-  if(!warning&&values.includes(-5))warning="原生测速未返回可识别数据，未计为线路失败。可改用预热后复测。格式 "+shape(data).slice(0,100)
+  let diag:ReturnType<typeof report>|undefined
+  async function test(keys:string[],labels:string[]){
+   try{
+    const response=await api("policies/test",{policy_names:keys,url:"https://cp.cloudflare.com/generate_204"})
+    const info=report(response,keys,labels)
+    if(!diag||(!diag.fields.length&&info.fields.length)){diag=info;data=response}
+    else if(cfg.nativeSingle){diag.matched+=info.matched;diag.total+=info.total}
+    return parseNative(response,keys,labels,!!cfg.nativeSeconds,cfg.nativeField)
+   }catch(e){
+    warning="原生测速不可用。"+(e instanceof Error?e.message:"请改用预热后复测")
+    return keys.map(()=>-5)
+   }
+  }
+  if(cfg.nativeSingle){
+   for(let i=0;i<live.length;i+=3){
+    const results=await Promise.all(live.slice(i,i+3).map((id,j)=>test([id],[aliases[i+j]])))
+    values.push(...results.flat())
+   }
+  }else values=await test(live,aliases)
+  const info=diag as ReturnType<typeof report>|undefined
+  if(info)Storage.set(DIAG,info)
+  if(!warning&&values.includes(-5)&&info){
+   const sample=info.fields.map(x=>x.key+"="+x.value).join(" · ")||shape(data).slice(0,100)
+   warning="原生匹配 "+info.matched+"/"+info.total+" · "+sample+"。"+(info.matched<info.total?"请在设置中尝试逐条测试。":"请核对设置中的延迟字段与单位。")
+  }
  }else if(live.length){
   const result=await api("scripting/evaluate",{mock_type:"cron",script_text:makeJob(live,cfg.method==="warm"),timeout:7})
   const match=JSON.stringify(result??null).match(/SPROBE1:(-?\d+(?:,-?\d+)*):END/)
